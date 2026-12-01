@@ -1425,7 +1425,7 @@ function vPipeline(){
   const pasaFecha = iso => { if(!fPipeDesde && !fPipeHasta) return true; if(!iso) return false; const f = fechaLocal(iso); return (!fPipeDesde || f>=fPipeDesde) && (!fPipeHasta || f<=fPipeHasta); };
   /* actividad: la consulta nueva, o la más reciente de un contacto que volvió a escribir en el período */
   const ultimaDe = {}; D.consultas.forEach(q => { const u = ultimaDe[q.contacto_id]; if(!u || new Date(q.creada) > new Date(u.creada)) ultimaDe[q.contacto_id] = q; });
-  const pasaFechaQ = q => pasaFecha(q.creada) || (ultimaDe[q.contacto_id]===q && pasaFecha(ctDeId(q.contacto_id)?.ultimo_contacto));
+  const pasaFechaQ = q => (q.estado==='cerrada' && pasaFecha(q.cerrada_en)) || pasaFecha(q.creada) || (ultimaDe[q.contacto_id]===q && pasaFecha(ctDeId(q.contacto_id)?.ultimo_contacto));   /* las ventas también aparecen por la fecha en que se cerraron */
   const baseQ = D.consultas.filter(q => !archivada(q) && pasaAsig(q) && pasaFechaQ(q));
   const cuentaSuc = k => baseQ.filter(q => sucDeQ(q)===k).length;
   const sinZona = baseQ.filter(q => !sucDeQ(q)).length;
