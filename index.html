@@ -808,9 +808,10 @@ const RE_ASESOR = /^\[Asesor(?::([^\]]*))?\]\s*/;
 const RE_IMG = /\[IMG:([^\]\s]+)\]/;
 const sinImg = t => String(t||'').replace(RE_IMG,'').trim();
 const urlsImg = {};
-async function urlImagen(path){
+async function urlImagen(path, fresca){
   if(DEMO) return null;
-  if(urlsImg[path]) return urlsImg[path];
+  const hit = urlsImg[path];
+  if(hit && !fresca && (typeof hit==='string' || Date.now() < hit.vence)) return typeof hit==='string' ? hit : hit.url;
   const m = path.match(/^foto\/(\d+)$/);
   if(m){   /* foto guardada como base64 en la tabla fotos_chat */
     const {data, error} = await db.from('fotos_chat').select('mime,data').eq('id', m[1]).maybeSingle();
@@ -822,7 +823,8 @@ async function urlImagen(path){
   const i = path.indexOf('/'); if(i<1) return null;   /* respaldo: Supabase Storage */
   const {data, error} = await db.storage.from(path.slice(0,i)).createSignedUrl(path.slice(i+1), 3600);
   if(error || !data) return null;
-  return urlsImg[path] = data.signedUrl;
+  urlsImg[path] = {url:data.signedUrl, vence:Date.now() + 50*60*1000};   /* el link dura 1 h: lo renuevo antes */
+  return data.signedUrl;
 }
 async function cargarImagenes(cu){
   for(const im of cu.querySelectorAll('img[data-img]')){
@@ -831,7 +833,13 @@ async function cargarImagenes(cu){
     else im.replaceWith(Object.assign(document.createElement('div'), {className:'sub', textContent:'(no se pudo cargar la foto)'}));
   }
 }
-document.addEventListener('click', e => { const im = e.target.closest && e.target.closest('.foto-chat'); if(im && im.src) window.open(im.src, '_blank', 'noopener'); });
+document.addEventListener('click', async e => {
+  const im = e.target.closest && e.target.closest('.foto-chat'); if(!im || !im.src) return;
+  const w = window.open('', '_blank');   /* se abre ya, para que el navegador no lo bloquee */
+  let u = im.src;
+  try{ if(im.dataset.img && !/^foto\//.test(im.dataset.img)){ const n = await urlImagen(im.dataset.img, true); if(n) u = n; } }catch(_){}
+  if(w){ w.opener = null; w.location = u; } else window.open(u, '_blank', 'noopener');
+});
 function burbuja(x, c){
   const bot = x.message.type==='ai', raw = textoMsg(x.message), im = raw.match(RE_IMG), txt = sinImg(raw), a = bot ? txt.match(RE_ASESOR) : null, ase = !!a;
   const foto = im ? `<img class="foto-chat" data-img="${esc(im[1])}" alt="Foto del chat">` : '';
