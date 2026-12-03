@@ -691,7 +691,7 @@ const fmtTs = t => { const d = new Date(t); return d.toLocaleDateString('es-PY',
 const waLink = tel => `https://wa.me/${String(tel).replace(/\D/g,'')}`;
 
 let db = null, D = {contactos:[],consultas:[],turnos:[],perfiles:[],tareas:[],ind:{total_leads:0,leads_calificados:0,ventas_agendadas:0}};
-let fPanel = '30', fConsBusca = '', fConsDesde = '', fConsHasta = '', fConsMedida = '', fConsPais = '', fConsOrden = 'recientes', MSG_OK = false;
+let fPanel = 'mes', fConsBusca = '', fConsDesde = '', fConsHasta = '', fConsMedida = '', fConsPais = '', fConsOrden = 'recientes', MSG_OK = false;
 let fSuc = (() => { try{ return localStorage.getItem('crmSuc') || 'todas'; }catch(e){ return 'todas'; } })(), selCons = new Set();
 const guardarSuc = () => { try{ localStorage.setItem('crmSuc', fSuc); }catch(e){} };
 let fPipeDesde = '', fPipeHasta = '';   /* filtro de fecha del Pipeline */
@@ -1072,6 +1072,7 @@ document.addEventListener('click', e => {
   const rp = e.target.closest('[data-rapida]'); if(rp){ const ta = $('#chat-texto'); if(ta){ ta.value = RAPIDAS[Number(rp.dataset.rapida)].f(primerNombre(chatCtx.nombre), sucDeC(contactoDe(chatCtx.ident))); autoAlto(ta); ta.focus(); } }
 });
 document.addEventListener('input', e => { if(e.target.id==='chat-texto') autoAlto(e.target); });
+document.addEventListener('change', e => { if(e.target.matches && e.target.matches('[data-panel-mes]') && e.target.value){ fPanel = e.target.value; pintar(); } });
 document.addEventListener('keydown', e => { if(e.target.id==='chat-texto' && e.key==='Enter' && !e.shiftKey){ e.preventDefault(); enviarMensaje(); } });
 setInterval(async () => {
   if($('#velo').hidden || !chatCtx || chatCtx.cargando) return;
@@ -1097,42 +1098,43 @@ function filaTurno(t){
 const fmtUSD = n => '$ ' + Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:0});
 const fechaVenta = q => new Date(q.cerrada_en || q.creada);
 function bloqueIngresos(){
-  const ventas = D.consultas.filter(q => q.estado==='cerrada'), ahora = new Date();
+  const r = rangoPanel(fPanel), ventas = D.consultas.filter(q => q.estado==='cerrada'), ahora = new Date();
   const conMonto = ventas.filter(q => q.monto!=null), sinMonto = ventas.length - conMonto.length;
   const total = conMonto.reduce((a,q) => a + Number(q.monto), 0);
-  const delMes = conMonto.filter(q => { const d = fechaVenta(q); return d.getFullYear()===ahora.getFullYear() && d.getMonth()===ahora.getMonth(); });
-  const mesTotal = delMes.reduce((a,q) => a + Number(q.monto), 0);
-  const ticket = conMonto.length ? total/conMonto.length : 0;
-  const meses = [5,4,3,2,1,0].map(i => { const d = new Date(ahora.getFullYear(), ahora.getMonth()-i, 1);
+  const delPer = conMonto.filter(q => dentro(q.cerrada_en || q.creada, r));
+  const perTotal = delPer.reduce((a,q) => a + Number(q.monto), 0);
+  const ticket = delPer.length ? perTotal/delPer.length : 0;
+  const fin = /^m:/.test(fPanel) ? new Date(+fPanel.slice(2,6), +fPanel.slice(7,9)-1, 1) : new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+  const meses = [5,4,3,2,1,0].map(i => { const d = new Date(fin.getFullYear(), fin.getMonth()-i, 1);
     const suma = conMonto.filter(q => { const f = fechaVenta(q); return f.getFullYear()===d.getFullYear() && f.getMonth()===d.getMonth(); }).reduce((a,q) => a + Number(q.monto), 0);
     return {et:MESES[d.getMonth()].slice(0,3), suma, act:i===0}; });
   const max = Math.max(...meses.map(m => m.suma), 1);
-  return `<div class="panel" style="margin-bottom:20px"><h3>Ingresos ganados por el bot</h3><div class="ing">
-    <div class="cifras"><div class="grande"><div class="etq">Este mes</div><div class="v">${fmtUSD(mesTotal)}</div><div class="sub">${delMes.length} ${delMes.length===1?'venta cerrada':'ventas cerradas'}</div></div>
-    <div><div class="etq">Acumulado</div><div class="v">${fmtUSD(total)}</div></div>
+  const nV = delPer.length;
+  return `<div class="panel" style="margin-bottom:20px"><h3>Ingresos ganados por el bot · ${esc(etqPanel(fPanel))}</h3><div class="ing">
+    <div class="cifras"><div class="grande"><div class="etq">${/^m:/.test(fPanel) || fPanel==='mes' ? 'En el mes' : 'En el período'}</div><div class="v">${fmtUSD(perTotal)}</div><div class="sub">${nV} ${nV===1?'venta cerrada':'ventas cerradas'}</div></div>
+    <div><div class="etq">Acumulado histórico</div><div class="v">${fmtUSD(total)}</div></div>
     <div><div class="etq">Ticket promedio</div><div class="v">${fmtUSD(ticket)}</div></div>
     ${sinMonto ? `<div class="sub" style="grid-column:1/-1">${sinMonto} ${sinMonto===1?'venta sin monto cargado':'ventas sin monto cargado'}. Cargalo desde el Pipeline, en la columna Vendido.</div>` : ''}</div>
-    <div class="barras" role="img" aria-label="Ingresos de los últimos seis meses">${meses.map(m => `<div class="b${m.act?' act':''}"><em>${m.suma ? fmtUSD(m.suma).replace('$ ','') : ''}</em><i style="height:${Math.max(3, Math.round(m.suma/max*100))}px"></i><span>${m.et}</span></div>`).join('')}</div>
+    <div class="barras" role="img" aria-label="Ingresos de seis meses">${meses.map(m => `<div class="b${m.act?' act':''}"><em>${m.suma ? fmtUSD(m.suma).replace('$ ','') : ''}</em><i style="height:${Math.max(3, Math.round(m.suma/max*100))}px"></i><span>${m.et}</span></div>`).join('')}</div>
   </div></div>`;
 }
 /* Ventas por sucursal: solo supervisores (cambiar a true para que lo vean todos) */
 const VENTAS_SUC_PARA_TODOS = false;
 function bloqueVentasSuc(){
   if(!VENTAS_SUC_PARA_TODOS && !esSup()) return '';
-  const ahora = new Date(), ventas = D.consultas.filter(q => q.estado==='cerrada');
-  const delMes = q => { const d = fechaVenta(q); return d.getFullYear()===ahora.getFullYear() && d.getMonth()===ahora.getMonth(); };
+  const r = rangoPanel(fPanel), ventas = D.consultas.filter(q => q.estado==='cerrada');
   const filas = [...SUCS, {k:null,t:'Sin sucursal'}].map(sc => {
-    const v = ventas.filter(q => (sucDeQ(q) || null)===sc.k), m = v.filter(delMes), cm = m.filter(q => q.monto!=null), ca = v.filter(q => q.monto!=null);
+    const v = ventas.filter(q => (sucDeQ(q) || null)===sc.k), m = v.filter(q => dentro(q.cerrada_en || q.creada, r)), cm = m.filter(q => q.monto!=null), ca = v.filter(q => q.monto!=null);
     const mes = cm.reduce((a,q) => a + Number(q.monto), 0), acum = ca.reduce((a,q) => a + Number(q.monto), 0);
     return {t:sc.t, n:m.length, mes, tk: cm.length ? mes/cm.length : 0, acum, nAcum:v.length};
-  }).filter((f,i,a) => f.nAcum || i < SUCS.length);
+  }).filter((f,i) => f.nAcum || i < SUCS.length);
   const max = Math.max(...filas.map(f => f.mes), 1);
   const totMes = filas.reduce((a,f) => a + f.mes, 0), totN = filas.reduce((a,f) => a + f.n, 0);
-  return `<div class="panel" style="margin-bottom:20px"><h3>Ventas por sucursal · ${MESES[ahora.getMonth()]}</h3>
-    <div class="tabla"><table><thead><tr><th>Sucursal</th><th>Ventas del mes</th><th>Monto del mes</th><th></th><th>Ticket promedio</th><th>Acumulado</th></tr></thead><tbody>
+  return `<div class="panel" style="margin-bottom:20px"><h3>Ventas por sucursal · ${esc(etqPanel(fPanel))}</h3>
+    <div class="tabla"><table><thead><tr><th>Sucursal</th><th>Ventas</th><th>Monto</th><th></th><th>Ticket promedio</th><th>Acumulado histórico</th></tr></thead><tbody>
     ${filas.map(f => `<tr><td><b>${esc(f.t)}</b></td><td>${f.n}</td><td>${fmtUSD(f.mes)}</td><td style="min-width:120px"><div style="height:8px;border-radius:4px;background:var(--amarillo,#e8b923);width:${Math.round(f.mes/max*100)}%;min-width:${f.mes?4:0}px" aria-hidden="true"></div></td><td>${f.tk ? fmtUSD(f.tk) : '-'}</td><td>${fmtUSD(f.acum)}</td></tr>`).join('')}
     </tbody><tfoot><tr><td><b>Total</b></td><td><b>${totN}</b></td><td><b>${fmtUSD(totMes)}</b></td><td></td><td></td><td></td></tr></tfoot></table></div>
-    <div class="sub" style="margin-top:8px">Cuenta las ventas cerradas con monto cargado. La sucursal sale de la cuenta del contacto o de la característica del teléfono.</div></div>`;
+    <div class="sub" style="margin-top:8px">Sigue el período elegido arriba, en Actividad. Cuenta las ventas cerradas con monto cargado. La sucursal sale de la cuenta del contacto o de la característica del teléfono.</div></div>`;
 }
 /* ---------- Etiquetas de contactos ---------- */
 const ETQ_SUG = ['Mayorista','Minorista','Flota','Taller','Cliente frecuente'];
@@ -1302,12 +1304,15 @@ document.addEventListener('click', e => {
 
 /* ---------- Panel: actividad del período ---------- */
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const etqPanel = k => k==='hoy' ? 'hoy' : k==='7' ? 'últimos 7 días' : k==='30' ? 'últimos 30 días' : k==='mes' ? 'este mes' : /^m:/.test(k) ? MESES[+k.slice(7,9)-1] + ' ' + k.slice(2,6) : 'todo el historial';
+const opcionesMes = () => { const a = new Date(); return [...Array(12)].map((_,i) => { const d = new Date(a.getFullYear(), a.getMonth()-i, 1); return {k:'m:'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'), t:MESES[d.getMonth()]+' '+d.getFullYear()}; }); };
 function rangoPanel(k){
   const hoy = new Date(), ant = n => { const d = new Date(); d.setDate(d.getDate()-n); return d; };
   if(k==='hoy') return {desde:ymd(hoy), hasta:ymd(hoy)};
   if(k==='7') return {desde:ymd(ant(6)), hasta:ymd(hoy)};
   if(k==='30') return {desde:ymd(ant(29)), hasta:ymd(hoy)};
   if(k==='mes') return {desde:ymd(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta:ymd(hoy)};
+  if(/^m:\d{4}-\d{2}$/.test(k)){ const y = +k.slice(2,6), m = +k.slice(7,9)-1; return {desde:ymd(new Date(y,m,1)), hasta:ymd(new Date(y,m+1,0))}; }
   return {desde:'', hasta:''};
 }
 const dentro = (iso, r) => { if(!iso) return false; const f = fechaLocal(iso); return (!r.desde || f>=r.desde) && (!r.hasta || f<=r.hasta); };
@@ -1349,9 +1354,10 @@ function bloqueActividad(){
   const rank = Object.entries(porMedida).sort((a,b) => b[1].n-a[1].n || b[1].u-a[1].u).slice(0,6), maxR = rank.length ? rank[0][1].n : 1;
   const embudo = [['Contactos nuevos', nuevos.length], ['Calificados', calif.size], ['Consultas calificadas', calificadas.length], ['Visita agendada', agendadas], ['Venta cerrada', cerradas]], maxE = Math.max(...embudo.map(x => x[1]), 1);
   const btn = [['hoy','Hoy'],['7','7 días'],['30','30 días'],['mes','Este mes'],['todo','Todo']].map(([k,t]) => `<button class="btn sec chico${fPanel===k?' activo':''}" type="button" data-panel-rango="${k}">${t}</button>`).join('');
+  const selMes = `<select data-panel-mes="1" aria-label="Elegir un mes"><option value="">Elegir mes…</option>${opcionesMes().map(o => `<option value="${o.k}" ${fPanel===o.k?'selected':''}>${esc(o.t)}</option>`).join('')}</select>`;
   const sinMsg = `<div class="aviso-sql">Todavía no se registra la fecha de los mensajes. Ejecutá <code>permisos_mensajes.sql</code> en Supabase y desde ese momento este gráfico empieza a llenarse.</div>`;
   const hayMsg = MSG_OK && (D.msgdia||[]).length;
-  return `<div class="fila" style="margin:4px 0 12px"><h2 style="font-size:20px">Actividad</h2><div class="rango">${btn}</div></div>
+  return `<div class="fila" style="margin:4px 0 12px"><h2 style="font-size:20px">Actividad</h2><div class="rango">${btn}${selMes}</div></div>
   <div class="kpis chicos">
     <div class="kpi"><div class="etq">Mensajes recibidos</div><div class="n">${hayMsg ? msgs : '—'}</div><small>${hayMsg ? `Promedio ${ (msgs/nDias).toFixed(1).replace('.',',') } por día` : 'Falta registrar la fecha'}</small></div>
     <div class="kpi"><div class="etq">Contactos nuevos</div><div class="n">${nuevos.length}</div><small>Personas que escribieron por primera vez</small></div>
