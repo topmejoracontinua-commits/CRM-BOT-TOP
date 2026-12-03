@@ -961,8 +961,20 @@ document.addEventListener('click', e => {
 const contactoDe = ident => D.contactos.find(x => x.identificador===ident);
 const botPausado = ct => !!(ct && ct.bot_pausado_hasta && new Date(ct.bot_pausado_hasta) > new Date());
 const ventanaAbierta = ct => !ct?.ultimo_contacto || (Date.now() - new Date(ct.ultimo_contacto).getTime()) < 24*3600*1000;
+/* Completá dirección y link de Google Maps de cada sucursal (si quedan vacíos, el mensaje sale sin ellos) */
+const UBIC = {
+  corrientes:{t:'Corrientes', dir:'', mapa:''},
+  posadas:{t:'Posadas', dir:'', mapa:''},
+  obera:{t:'Oberá', dir:'', mapa:''},
+  eldorado:{t:'Eldorado', dir:'', mapa:''}
+};
+const autoAlto = ta => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; };
 const RAPIDAS = [
-  {t:'Ubicación', f:n => `Hola${n?' '+n:''}, estamos en Encarnación. Te comparto la ubicación del local para que nos visites.`},
+  {t:'Ubicación', f:(n,suc) => {
+    const u = UBIC[suc];
+    if(!u) return `Hola${n?' '+n:''}, ¿en qué sucursal te queda más cómodo pasar: Corrientes, Posadas, Oberá o Eldorado? Te paso la ubicación.`;
+    return `Hola${n?' '+n:''}, te esperamos en nuestra sucursal de ${u.t}.${u.dir?' Estamos en '+u.dir+'.':''}${u.mapa?' Ubicación: '+u.mapa:''}`;
+  }},
   {t:'Agendar visita', f:n => `${n?n+', ':''}¿qué día y horario te queda cómodo para pasar por el local?`},
   {t:'Pedir medida', f:n => `Hola${n?' '+n:''}, ¿me confirmás la medida de tus cubiertas (ej. 195/65R15) para pasarte opciones?`}
 ];
@@ -1057,8 +1069,9 @@ async function enviarMensaje(){
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-bot]'); if(b) pausarBot(chatCtx.ident, b.dataset.bot==='pausar' ? 2 : 0);
   if(e.target.closest('#chat-enviar')) enviarMensaje();
-  const rp = e.target.closest('[data-rapida]'); if(rp){ const ta = $('#chat-texto'); if(ta){ ta.value = RAPIDAS[Number(rp.dataset.rapida)].f(primerNombre(chatCtx.nombre)); ta.focus(); } }
+  const rp = e.target.closest('[data-rapida]'); if(rp){ const ta = $('#chat-texto'); if(ta){ ta.value = RAPIDAS[Number(rp.dataset.rapida)].f(primerNombre(chatCtx.nombre), sucDeC(contactoDe(chatCtx.ident))); autoAlto(ta); ta.focus(); } }
 });
+document.addEventListener('input', e => { if(e.target.id==='chat-texto') autoAlto(e.target); });
 document.addEventListener('keydown', e => { if(e.target.id==='chat-texto' && e.key==='Enter' && !e.shiftKey){ e.preventDefault(); enviarMensaje(); } });
 setInterval(async () => {
   if($('#velo').hidden || !chatCtx || chatCtx.cargando) return;
