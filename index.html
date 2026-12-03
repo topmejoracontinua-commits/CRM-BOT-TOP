@@ -290,6 +290,15 @@ a.btn{display:inline-block;text-decoration:none;text-align:center}
 .cajon .pie{background:#0d0d0d;border-top:0;padding:6px 10px calc(10px + env(safe-area-inset-bottom,0px));gap:8px}
 .rapidas{display:flex;gap:6px;flex-wrap:wrap}
 .rapidas button{font:500 12px var(--f-body);padding:6px 10px;border-radius:999px;border:1px solid var(--amarillo);background:transparent;color:var(--amarillo);cursor:pointer}
+#aviso-turno{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:calc(14px + env(safe-area-inset-top,0px)) 20px 14px;background:#d6221a;color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.45);animation:at-parpadeo 1s steps(2,jump-none) infinite}
+#aviso-turno[hidden]{display:none}
+#aviso-turno .at-txt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 260px}
+#aviso-turno .at-txt b{font-size:18px}
+#aviso-turno .at-txt span{font-size:15px;overflow-wrap:anywhere}
+#aviso-turno .at-txt small{opacity:.9}
+#aviso-turno .btn{background:#fff;color:#b3150e;font-weight:800;border-color:#fff;min-height:44px;padding:0 22px}
+@keyframes at-parpadeo{0%{background:#d6221a}50%{background:#8f0f09}}
+@media (prefers-reduced-motion:reduce){#aviso-turno{animation:none}}
 .compositor .adj{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:18px;padding:0}
 .foto-pend{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#262626;border-radius:10px;padding:8px 10px}
 .foto-pend img{width:54px;height:54px;object-fit:cover;border-radius:8px}
@@ -1887,8 +1896,8 @@ function pintarSonido(){ const b = $('#btn-sonido'); if(!b) return; b.textConten
 function audioListo(){ try{ const A = window.AudioContext || window.webkitAudioContext; if(!A) return null; window.__ac = window.__ac || new A(); if(window.__ac.state==='suspended') window.__ac.resume(); return window.__ac; }catch(e){ return null; } }
 function beep(){
   const ctx = audioListo(); if(!ctx) return;
-  [880, 1175, 880, 1175].forEach((f, i) => { const t0 = ctx.currentTime + i*0.25, o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5, t0+0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0+0.22);
+  [880, 1175, 880, 1175, 880, 1175].forEach((f, i) => { const t0 = ctx.currentTime + i*0.22, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0+0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0+0.22);
     o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0+0.23); });
 }
 document.addEventListener('pointerdown', () => { if(sonidoOn) audioListo(); });
@@ -1898,7 +1907,22 @@ document.addEventListener('click', e => {
   pintarSonido();
   if(sonidoOn){ beep(); toast('Sonido activado. Va a sonar cuando se agende un turno nuevo (de la sucursal que tengas elegida arriba). Dejá esta pestaña abierta.'); }
 });
-window.addEventListener('focus', () => { document.title = TITULO0; });
+let avisosTurno = [];
+function pararAlarma(){
+  avisosTurno = []; clearInterval(window.__alarma); clearInterval(window.__tit); window.__alarma = window.__tit = null;
+  document.title = TITULO0; const b = $('#aviso-turno'); if(b) b.hidden = true;
+}
+function mostrarAvisoTurno(texto){
+  avisosTurno.push(texto);
+  let b = $('#aviso-turno');
+  if(!b){ b = document.createElement('div'); b.id = 'aviso-turno'; b.setAttribute('role','alert'); document.body.appendChild(b); }
+  const n = avisosTurno.length;
+  b.innerHTML = `<div class="at-txt"><b>📅 ${n>1 ? n + ' turnos nuevos' : 'Turno nuevo'}</b><span>${esc(avisosTurno[n-1])}</span>${n>1 ? '<small>Mirá la Agenda para ver todos.</small>' : ''}</div><button type="button" class="btn" id="aviso-turno-ok">Entendido</button>`;
+  b.hidden = false;
+  if(sonidoOn){ beep(); if(!window.__alarma) window.__alarma = setInterval(beep, 5000); }
+  if(!window.__tit){ let on = false; window.__tit = setInterval(() => { on = !on; document.title = on ? '📅 ¡TURNO NUEVO!' : TITULO0; }, 900); }
+}
+document.addEventListener('click', e => { if(e.target.closest('#aviso-turno-ok')) pararAlarma(); });
 function avisarTurnosNuevos(antes){
   const hoy = hoyStr();
   const nuevos = D.turnos.filter(t => !antes.has(t.id) && !['cancelado','no_vino','realizado'].includes(t.estado)).filter(t => {
@@ -1910,9 +1934,7 @@ function avisarTurnosNuevos(antes){
   const cuando = t.fecha===hoy ? 'hoy' : fmtFecha(t.fecha);
   const med = t.consultas && (t.consultas.cantidad ? `${t.consultas.cantidad} × ${t.consultas.medida||''}`.trim() : (t.consultas.medida||''));
   const det = [c.nombre || c.identificador || 'Cliente', med, t.modalidad].filter(Boolean).join(' · ');
-  toast(nuevos.length===1 ? `📅 Va a pasar un cliente${sn ? ' por ' + sn : ''}: ${cuando} a partir de las ${fmtHora(t.hora)}. ${det}. Atención por orden de llegada.` : `📅 Hay ${nuevos.length} turnos nuevos. Mirá la Agenda.`);
-  if(sonidoOn) beep();
-  if(document.hidden || !document.hasFocus()) document.title = '📅 Turno nuevo · ' + TITULO0;
+  mostrarAvisoTurno(nuevos.length===1 ? `Va a pasar un cliente${sn ? ' por ' + sn : ''}: ${cuando} a partir de las ${fmtHora(t.hora)}. ${det}. Atención por orden de llegada.` : `Se agendaron ${nuevos.length} turnos${sn ? ' en ' + sn : ''}. Último: ${det}, ${cuando} ${fmtHora(t.hora)}.`);
 }
 async function vigilarTurnos(){
   if(DEMO || !UID) return;
