@@ -1115,6 +1115,25 @@ function bloqueIngresos(){
     <div class="barras" role="img" aria-label="Ingresos de los últimos seis meses">${meses.map(m => `<div class="b${m.act?' act':''}"><em>${m.suma ? fmtUSD(m.suma).replace('$ ','') : ''}</em><i style="height:${Math.max(3, Math.round(m.suma/max*100))}px"></i><span>${m.et}</span></div>`).join('')}</div>
   </div></div>`;
 }
+/* Ventas por sucursal: solo supervisores (cambiar a true para que lo vean todos) */
+const VENTAS_SUC_PARA_TODOS = false;
+function bloqueVentasSuc(){
+  if(!VENTAS_SUC_PARA_TODOS && !esSup()) return '';
+  const ahora = new Date(), ventas = D.consultas.filter(q => q.estado==='cerrada');
+  const delMes = q => { const d = fechaVenta(q); return d.getFullYear()===ahora.getFullYear() && d.getMonth()===ahora.getMonth(); };
+  const filas = [...SUCS, {k:null,t:'Sin sucursal'}].map(sc => {
+    const v = ventas.filter(q => (sucDeQ(q) || null)===sc.k), m = v.filter(delMes), cm = m.filter(q => q.monto!=null), ca = v.filter(q => q.monto!=null);
+    const mes = cm.reduce((a,q) => a + Number(q.monto), 0), acum = ca.reduce((a,q) => a + Number(q.monto), 0);
+    return {t:sc.t, n:m.length, mes, tk: cm.length ? mes/cm.length : 0, acum, nAcum:v.length};
+  }).filter((f,i,a) => f.nAcum || i < SUCS.length);
+  const max = Math.max(...filas.map(f => f.mes), 1);
+  const totMes = filas.reduce((a,f) => a + f.mes, 0), totN = filas.reduce((a,f) => a + f.n, 0);
+  return `<div class="panel" style="margin-bottom:20px"><h3>Ventas por sucursal · ${MESES[ahora.getMonth()]}</h3>
+    <div class="tabla"><table><thead><tr><th>Sucursal</th><th>Ventas del mes</th><th>Monto del mes</th><th></th><th>Ticket promedio</th><th>Acumulado</th></tr></thead><tbody>
+    ${filas.map(f => `<tr><td><b>${esc(f.t)}</b></td><td>${f.n}</td><td>${fmtUSD(f.mes)}</td><td style="min-width:120px"><div style="height:8px;border-radius:4px;background:var(--amarillo,#e8b923);width:${Math.round(f.mes/max*100)}%;min-width:${f.mes?4:0}px" aria-hidden="true"></div></td><td>${f.tk ? fmtUSD(f.tk) : '-'}</td><td>${fmtUSD(f.acum)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td><b>Total</b></td><td><b>${totN}</b></td><td><b>${fmtUSD(totMes)}</b></td><td></td><td></td><td></td></tr></tfoot></table></div>
+    <div class="sub" style="margin-top:8px">Cuenta las ventas cerradas con monto cargado. La sucursal sale de la cuenta del contacto o de la característica del teléfono.</div></div>`;
+}
 /* ---------- Etiquetas de contactos ---------- */
 const ETQ_SUG = ['Mayorista','Minorista','Flota','Taller','Cliente frecuente'];
 let fEtq = 'todas', etqId = null, tareaPre = null;
@@ -1369,6 +1388,7 @@ function vPanel(){
   ${bloqueActividad()}
   ${bloqueMisTareas()}
   ${bloqueIngresos()}
+  ${bloqueVentasSuc()}
   <div class="dos">
     <div class="panel"><h3>Agenda de hoy · ${fmtFecha(h)}</h3>${hoy.length ? hoy.map(filaTurno).join('') : '<div class="vacio">No hay turnos para hoy.</div>'}
       ${prox.length ? `<h3 style="margin-top:20px">Próximos turnos</h3>${prox.map(t => `<div class="item"><div class="hora" style="font-size:14px">${fmtFecha(t.fecha).slice(0,5)}</div>${filaTurno(t).replace('<div class="item">','').replace(/<\/div>$/,'')}</div>`).join('')}` : ''}</div>
