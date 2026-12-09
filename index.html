@@ -1097,8 +1097,18 @@ function filaTurno(t){
 }
 const fmtUSD = n => '$ ' + Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:0});
 const fechaVenta = q => new Date(q.cerrada_en || q.creada);
+/* Ventas cerradas sin duplicados: misma persona + mismo monto + misma medida = una sola venta (queda la más antigua) */
+function ventasCerradas(){
+  const vistas = new Map(), dup = [];
+  D.consultas.filter(q => q.estado==='cerrada').sort((a,b) => new Date(a.creada) - new Date(b.creada)).forEach(q => {
+    if(q.monto==null){ vistas.set('sin:'+q.id, q); return; }
+    const k = [q.contacto_id, Number(q.monto), (q.medida||'').toUpperCase()].join('|');
+    if(vistas.has(k)) dup.push(q); else vistas.set(k, q);
+  });
+  return {ventas:[...vistas.values()], dup};
+}
 function bloqueIngresos(){
-  const r = rangoPanel(fPanel), ventas = D.consultas.filter(q => q.estado==='cerrada'), ahora = new Date();
+  const r = rangoPanel(fPanel), vc = ventasCerradas(), ventas = vc.ventas, ahora = new Date();
   const conMonto = ventas.filter(q => q.monto!=null), sinMonto = ventas.length - conMonto.length;
   const total = conMonto.reduce((a,q) => a + Number(q.monto), 0);
   const delPer = conMonto.filter(q => dentro(q.cerrada_en || q.creada, r));
@@ -1114,6 +1124,7 @@ function bloqueIngresos(){
     <div class="cifras"><div class="grande"><div class="etq">${/^m:/.test(fPanel) || fPanel==='mes' ? 'En el mes' : 'En el período'}</div><div class="v">${fmtUSD(perTotal)}</div><div class="sub">${nV} ${nV===1?'venta cerrada':'ventas cerradas'}</div></div>
     <div><div class="etq">Acumulado histórico</div><div class="v">${fmtUSD(total)}</div></div>
     <div><div class="etq">Ticket promedio</div><div class="v">${fmtUSD(ticket)}</div></div>
+    ${vc.dup.length ? `<div class="sub" style="grid-column:1/-1;color:var(--marca)">${vc.dup.length} ${vc.dup.length===1?'venta repetida no se cuenta':'ventas repetidas no se cuentan'} (misma persona, monto y medida). Eliminá la repetida desde el Pipeline.</div>` : ''}
     ${sinMonto ? `<div class="sub" style="grid-column:1/-1">${sinMonto} ${sinMonto===1?'venta sin monto cargado':'ventas sin monto cargado'}. Cargalo desde el Pipeline, en la columna Vendido.</div>` : ''}</div>
     <div class="barras" role="img" aria-label="Ingresos de seis meses">${meses.map(m => `<div class="b${m.act?' act':''}"><em>${m.suma ? fmtUSD(m.suma).replace('$ ','') : ''}</em><i style="height:${Math.max(3, Math.round(m.suma/max*100))}px"></i><span>${m.et}</span></div>`).join('')}</div>
   </div></div>`;
@@ -1122,7 +1133,7 @@ function bloqueIngresos(){
 const VENTAS_SUC_PARA_TODOS = false;
 function bloqueVentasSuc(){
   if(!VENTAS_SUC_PARA_TODOS && !esSup()) return '';
-  const r = rangoPanel(fPanel), ventas = D.consultas.filter(q => q.estado==='cerrada');
+  const r = rangoPanel(fPanel), ventas = ventasCerradas().ventas;
   const filas = [...SUCS, {k:null,t:'Sin sucursal'}].map(sc => {
     const v = ventas.filter(q => (sucDeQ(q) || null)===sc.k), m = v.filter(q => dentro(q.cerrada_en || q.creada, r)), cm = m.filter(q => q.monto!=null), ca = v.filter(q => q.monto!=null);
     const mes = cm.reduce((a,q) => a + Number(q.monto), 0), acum = ca.reduce((a,q) => a + Number(q.monto), 0);
