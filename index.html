@@ -109,6 +109,9 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 select,input[type=text],input[type=email],input[type=password],input[type=search]{background:var(--verde);border:1px solid var(--verde-3);border-radius:6px;padding:8px 10px;color:var(--texto);max-width:100%}
 select{cursor:pointer}
 .etqs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chip-canal{display:inline-flex;align-items:center;font-size:11px;font-weight:700;line-height:1;padding:3px 8px;border-radius:999px;border:1px solid;margin-left:6px;white-space:nowrap}
+.chip-canal.ig{color:#f08ac4;border-color:#f08ac4}
+.chip-canal.wa{color:#5fd68a;border-color:#5fd68a}
 .chip-e{display:inline-flex;align-items:center;gap:4px;background:var(--verde);border:1px solid var(--verde-3);color:var(--texto);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
 .chip-e.may{background:var(--amarillo);border-color:var(--amarillo);color:#0d0d0d;font-weight:800}
 .chip-e button{background:none;border:0;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:15px;line-height:1}
@@ -688,6 +691,13 @@ const fmtFecha = f => { if(!f) return '—'; const [y,m,d] = f.split('-'); retur
 const fmtHora = h => h ? h.slice(0,5) : '—';
 const fmtMoneda = n => n==null ? '—' : '$ ' + Number(n).toLocaleString('es-AR',{maximumFractionDigits:2});
 const fmtTs = t => { const d = new Date(t); return d.toLocaleDateString('es-PY',{day:'2-digit',month:'2-digit'}) + ' ' + d.toLocaleTimeString('es-PY',{hour:'2-digit',minute:'2-digit'}); };
+/* Canal: los contactos de Instagram se guardan con identificador 'ig-<id>'; el resto es WhatsApp */
+const esIG = id => String(id||'').startsWith('ig-');
+const canalDe = id => esIG(id) ? 'instagram' : 'whatsapp';
+const nomC = c => (c && c.nombre) || (c && esIG(c.identificador) ? 'Instagram …' + String(c.identificador).slice(-4) : (c && c.identificador)) || 'Sin nombre';
+const chipCanal = id => esIG(id) ? '<span class="chip-canal ig">Instagram</span>' : '<span class="chip-canal wa">WhatsApp</span>';
+let fCanal = 'todos';
+const pasaCanal = id => fCanal==='todos' || canalDe(id)===fCanal;
 const waLink = tel => `https://wa.me/${String(tel).replace(/\D/g,'')}`;
 
 let db = null, D = {contactos:[],consultas:[],turnos:[],perfiles:[],tareas:[],ind:{total_leads:0,leads_calificados:0,ventas_agendadas:0}};
@@ -710,7 +720,7 @@ function sucPorTel(id){
 }
 const sucDeC = c => (c && (c.sucursal || sucPorTel(c.identificador))) || null;
 const sucDeQ = q => q.sucursal || sucPorTel(q.contactos?.identificador) || sucDeC(D.contactos.find(x => x.id===q.contacto_id)) || null;
-const pasaSuc = q => fSuc==='todas' || (fSuc==='sin' ? !sucDeQ(q) : sucDeQ(q)===fSuc);
+const pasaSuc = q => pasaCanal(q.contactos?.identificador ?? ctDeId(q.contacto_id)?.identificador) && (fSuc==='todas' || (fSuc==='sin' ? !sucDeQ(q) : sucDeQ(q)===fSuc));
 let fCalTareas = null, UID = null, EMAIL = '', ROLES_OK = true, fAsig = 'todos', fTareas = null, fTareaOp = 'todos';
 const perfilDe = id => D.perfiles.find(p => p.user_id===id);
 const yo = () => perfilDe(UID) || {rol:'operador', nombre:''};
@@ -805,7 +815,7 @@ const primerNombre = n => (n||'').trim().split(/\s+/)[0] || '';
 async function abrirChat(ident, nombre, tab='conv'){
   if(fotoPend){ URL.revokeObjectURL(fotoPend.url); fotoPend = null; }
   chatTab = tab; chatCtx = {ident, nombre, msgs:[], error:null, cargando:true};
-  $('#chat-titulo').textContent = nombre || ident; $('#chat-sub').textContent = 'WhatsApp ' + ident;
+  $('#chat-titulo').textContent = nombre || nomC({identificador:ident}); $('#chat-sub').textContent = esIG(ident) ? 'Instagram · sin teléfono' : 'WhatsApp ' + ident;
   $('#velo').hidden = false; renderChat(); renderPie();
   try{ chatCtx.msgs = (await traerChat(ident)).filter(x => { const t = textoMsg(x.message); return t && !esTecnico(t); }); }
   catch(err){ chatCtx.error = err.message || String(err); }
@@ -858,7 +868,7 @@ function burbuja(x, c){
 /* Copiar la conversación como texto para pegar en WhatsApp u otro chat */
 function textoConversacion(){
   const c = chatCtx, ct = contactoDe(c.ident);
-  const lineas = [`Conversación con ${c.nombre || (ct && ct.nombre) || 'cliente'} (WhatsApp ${c.ident})`, ''];
+  const lineas = [`Conversación con ${c.nombre || (ct && ct.nombre) || 'cliente'} (${esIG(c.ident) ? 'Instagram' : 'WhatsApp '+c.ident})`, ''];
   c.msgs.forEach(x => {
     const bot = x.message.type==='ai', raw = textoMsg(x.message), tiene = RE_IMG.test(raw), txt = sinImg(raw), a = bot ? txt.match(RE_ASESOR) : null;
     const quien = a ? (a[1] ? a[1].trim() : 'Asesor') : bot ? 'Bot' : (c.nombre || 'Cliente');
@@ -898,7 +908,7 @@ function chatEtapaHTML(){
 }
 function chatBarraHTML(){
   const c = chatCtx, num = String(c.ident).replace(/\D/g,'');
-  return `<div class="seg" role="group" aria-label="Vista del chat"><button type="button" data-ctab="conv" aria-pressed="${chatTab==='conv'}">Conversación</button><button type="button" data-ctab="res" aria-pressed="${chatTab==='res'}">Resumen</button></div><a class="btn wa-btn chico" href="https://wa.me/${num}" target="_blank" rel="noopener">Abrir en WhatsApp</a><button class="btn sec chico" type="button" data-copiar-chat="1">Copiar conversación</button>${(() => { const ct = contactoDe(c.ident); return ct ? `<div class="etqs" style="flex-basis:100%">${chipsEtq(ct)}<button class="btn sec chico" type="button" data-etq="${ct.id}">Etiquetas</button>${esSup() && D.perfiles.length ? `<button class="btn sec chico" type="button" data-nueva-tarea="${ct.id}">+ Tarea</button>` : ''}</div>${chatEtapaHTML()}` : ''; })()}`;
+  return `<div class="seg" role="group" aria-label="Vista del chat"><button type="button" data-ctab="conv" aria-pressed="${chatTab==='conv'}">Conversación</button><button type="button" data-ctab="res" aria-pressed="${chatTab==='res'}">Resumen</button></div>${chipCanal(c.ident)}${esIG(c.ident) ? '<a class="btn sec chico" href="https://www.instagram.com/direct/inbox/" target="_blank" rel="noopener">Abrir Instagram</a>' : `<a class="btn wa-btn chico" href="https://wa.me/${num}" target="_blank" rel="noopener">Abrir en WhatsApp</a>`}<button class="btn sec chico" type="button" data-copiar-chat="1">Copiar conversación</button>${(() => { const ct = contactoDe(c.ident); return ct ? `<div class="etqs" style="flex-basis:100%">${chipsEtq(ct)}<button class="btn sec chico" type="button" data-etq="${ct.id}">Etiquetas</button>${esSup() && D.perfiles.length ? `<button class="btn sec chico" type="button" data-nueva-tarea="${ct.id}">+ Tarea</button>` : ''}</div>${chatEtapaHTML()}` : ''; })()}`;
 }
 function pintarBarraChat(){ if(chatCtx) $('#chat-barra').innerHTML = chatBarraHTML(); }
 function renderChat(){
@@ -931,8 +941,8 @@ function resumenHTML(c){
   else { accion = q.motivo_perdida==='sin_stock' ? `Se perdió por falta de stock${q.medida ? ' de '+q.medida : ''}. Si ingresa mercadería, avisale por WhatsApp y recuperá la consulta.` : 'La consulta está marcada como perdida. Si el cliente vuelve a escribir, retomala desde el Pipeline.'; sugerido = `Hola ${nom}, soy de Top Neumáticos. Quedamos a tu disposición si más adelante necesitás cubiertas.`; }
   const num = String(c.ident).replace(/\D/g,'');
   return `<div class="res">
-   <div class="bloque accion"><h4>Qué hacer ahora</h4><div>${esc(accion)}</div><div class="botones"><a class="btn wa-btn chico" href="https://wa.me/${num}?text=${encodeURIComponent(sugerido)}" target="_blank" rel="noopener">WhatsApp con mensaje sugerido</a>${q && q.estado!=='perdida' ? `<button class="btn chico" type="button" data-agendar="${q.id}">${t ? 'Reprogramar visita' : 'Agendar visita'}</button>` : ''}</div><div class="sub" style="margin-top:8px">“${esc(sugerido)}”</div></div>
-   <div class="bloque"><h4>Cliente</h4><dl><dt>Nombre</dt><dd>${esc(c.nombre||ct.nombre||'Sin nombre')}</dd><dt>WhatsApp</dt><dd>${esc(c.ident)}</dd><dt>País</dt><dd>${esc(ct.pais||'—')}</dd><dt>Primer contacto</dt><dd>${ct.primer_contacto ? fmtTs(ct.primer_contacto) : '—'}</dd><dt>Último contacto</dt><dd>${ct.ultimo_contacto ? fmtTs(ct.ultimo_contacto) : '—'}</dd><dt>Nos conoció por</dt><dd><select data-origen="${ct.id}" aria-label="Cómo nos conoció"><option value="">Sin dato</option>${ORIGENES.map(o => `<option value="${o[0]}" ${ct.origen===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></dd><dt>Mensajes</dt><dd>${humanos.length} del cliente, ${bots.length} del bot</dd></dl></div>
+   <div class="bloque accion"><h4>Qué hacer ahora</h4><div>${esc(accion)}</div><div class="botones">${esIG(c.ident) ? '' : `<a class="btn wa-btn chico" href="https://wa.me/${num}?text=${encodeURIComponent(sugerido)}" target="_blank" rel="noopener">WhatsApp con mensaje sugerido</a>`}${q && q.estado!=='perdida' ? `<button class="btn chico" type="button" data-agendar="${q.id}">${t ? 'Reprogramar visita' : 'Agendar visita'}</button>` : ''}</div><div class="sub" style="margin-top:8px">“${esc(sugerido)}”</div></div>
+   <div class="bloque"><h4>Cliente</h4><dl><dt>Nombre</dt><dd>${esc(c.nombre||ct.nombre||nomC({identificador:c.ident}))}</dd><dt>Canal</dt><dd>${esIG(c.ident) ? 'Instagram (sin teléfono: pedile un número si hace falta)' : 'WhatsApp · '+esc(c.ident)}</dd><dt>País</dt><dd>${esc(ct.pais||'—')}</dd><dt>Primer contacto</dt><dd>${ct.primer_contacto ? fmtTs(ct.primer_contacto) : '—'}</dd><dt>Último contacto</dt><dd>${ct.ultimo_contacto ? fmtTs(ct.ultimo_contacto) : '—'}</dd><dt>Nos conoció por</dt><dd><select data-origen="${ct.id}" aria-label="Cómo nos conoció"><option value="">Sin dato</option>${ORIGENES.map(o => `<option value="${o[0]}" ${ct.origen===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></dd><dt>Mensajes</dt><dd>${humanos.length} del cliente, ${bots.length} del bot</dd></dl></div>
    ${q ? `<div class="bloque"><h4>Pedido</h4><dl><dt>Medida</dt><dd>${q.medida ? `<span class="medida">${esc(q.medida)}</span>` : '—'}</dd><dt>Modelo</dt><dd>${esc(q.modelo||'—')}</dd><dt>Cantidad</dt><dd>${esc(q.cantidad ?? '—')}</dd><dt>Etapa</dt><dd>${pill(q.estado)}</dd>${t ? `<dt>Visita</dt><dd>${fmtFecha(t.fecha)} ${fmtHora(t.hora)} · ${esc(t.modalidad||'')} · ${pill(t.estado)}</dd>${t.observaciones ? `<dt>Observaciones</dt><dd>${esc(t.observaciones)}</dd>` : ''}` : ''}${q.monto!=null ? `<dt>Monto</dt><dd>${fmtUSD(q.monto)}</dd>` : ''}${q.notas ? `<dt>Notas</dt><dd>${esc(q.notas)}</dd>` : ''}${qs.length>1 ? `<dt>Otras consultas</dt><dd>${qs.length-1}</dd>` : ''}</dl></div>` : ''}
    ${(() => { const ts = D.tareas.filter(t => ct.id!=null && t.contacto_id===ct.id && t.estado==='pendiente'); return ts.length ? `<div class="bloque"><h4>Tareas con este cliente</h4>${ts.map(t => `<div>${esc(t.titulo)} <span class="sub">· ${esc(nomOp(t.asignado_a))} · ${esc(vencPlano(t))}${t.hora ? ' '+t.hora.slice(0,5) : ''}</span></div>`).join('')}</div>` : ''; })()}
    <div class="bloque"><h4>Últimos mensajes</h4><dl><dt>Cliente</dt><dd class="cita">${ultCli ? esc(ultCli) : '—'}</dd><dt>Bot</dt><dd class="cita">${ultBot ? esc(ultBot.length>260 ? ultBot.slice(0,260)+'…' : ultBot) : '—'}</dd></dl></div></div>`;
@@ -941,6 +951,7 @@ document.addEventListener('click', e => {
   const ctb = e.target.closest('[data-ctab]'); if(ctb){ chatTab = ctb.dataset.ctab; return renderChat(); }
   const pr = e.target.closest('[data-perd-rango]'); if(pr){ rangoPerdidos(pr.dataset.perdRango); return pintar(); }
   const pp = e.target.closest('[data-panel-rango]'); if(pp){ fPanel = pp.dataset.panelRango; return pintar(); }
+  const tc = e.target.closest('[data-canal]'); if(tc && tc.tagName==='BUTTON'){ fCanal = tc.dataset.canal; return pintar(); }
   const ts = e.target.closest('[data-suc]'); if(ts && ts.tagName==='BUTTON'){ fSuc = ts.dataset.suc; guardarSuc(); return pintar(); }
   const dq = e.target.closest('[data-del-q]'); if(dq){ e.stopPropagation(); return eliminarConsultas([Number(dq.dataset.delQ)]); }
   if(e.target.closest('[data-del-sel]')) return eliminarConsultas(selCons);
@@ -988,7 +999,7 @@ function renderPie(){
       ${pausado ? '<button type="button" class="btn sec chico" data-bot="reactivar">Reactivar bot</button>' : '<button type="button" class="btn sec chico" data-bot="pausar">Pausar bot 2 h</button>'}</div>
     ${abierta ? `<div class="rapidas">${RAPIDAS.map((r,i) => `<button type="button" data-rapida="${i}">${r.t}</button>`).join('')}</div>` : ''}
     ${abierta && fotoPend ? `<div class="foto-pend"><img src="${esc(fotoPend.url)}" alt="Foto a enviar"><div><b>Foto lista para enviar</b><div class="sub">Lo que escribas abajo va como texto de la foto (opcional).</div></div><button type="button" class="btn chico" data-foto-enviar>Enviar foto</button><button type="button" class="btn sec chico" data-foto-quitar>Quitar</button></div>` : ''}
-    ${abierta ? `<div class="compositor"><label class="btn sec chico adj" title="Adjuntar foto" aria-label="Adjuntar foto">📎<input type="file" id="chat-foto" accept="image/*" hidden></label><textarea id="chat-texto" rows="2" placeholder="Escribí un mensaje (pausa el bot 2 h)" aria-label="Mensaje al cliente">${esc(prev)}</textarea><button class="btn" type="button" id="chat-enviar" aria-label="Enviar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></button></div>`
+    ${abierta ? `<div class="compositor">${esIG(c.ident) ? '' : '<label class="btn sec chico adj" title="Adjuntar foto" aria-label="Adjuntar foto">📎<input type="file" id="chat-foto" accept="image/*" hidden></label>'}<textarea id="chat-texto" rows="2" placeholder="Escribí un mensaje (pausa el bot 2 h)" aria-label="Mensaje al cliente">${esc(prev)}</textarea><button class="btn" type="button" id="chat-enviar" aria-label="Enviar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></button></div>`
       : '<div class="sub">Pasaron más de 24 h desde el último mensaje del cliente. WhatsApp no permite escribirle libremente: usá el botón Abrir en WhatsApp.</div>'}
     <div class="error" id="chat-error" role="alert"></div></div>`;
 }
@@ -1093,7 +1104,7 @@ document.addEventListener('keydown', e => { if(e.key==='Escape'){ $('#velo').hid
 const cliente = t => t?.consultas?.contactos ?? {};
 function filaTurno(t){
   const c = cliente(t), q = t.consultas ?? {};
-  return `<div class="item"><div class="hora">${fmtHora(t.hora)}</div><div class="cuerpo"><b>${esc(c.nombre || c.identificador || 'Sin nombre')}</b><span class="sub">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${esc(q.medida||'')} ${esc(q.modelo||'')} · ${esc(t.modalidad||'')}</span></div>${pill(t.estado)}</div>`;
+  return `<div class="item"><div class="hora">${fmtHora(t.hora)}</div><div class="cuerpo"><b>${esc(nomC(c))}</b><span class="sub">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${esc(q.medida||'')} ${esc(q.modelo||'')} · ${esc(t.modalidad||'')}</span></div>${pill(t.estado)}</div>`;
 }
 const fmtUSD = n => '$ ' + Number(n||0).toLocaleString('es-AR',{maximumFractionDigits:0});
 const fechaVenta = q => new Date(q.cerrada_en || q.creada);
@@ -1254,7 +1265,7 @@ function comboBuscar(){
 }
 function comboPintar(q){
   const l = $('#combo-lista'); if(!l) return;
-  l.innerHTML = comboRes.length ? comboRes.map((c,i) => `<div class="combo-it${i===comboIdx?' act':''}" role="option" id="combo-o${i}" aria-selected="${i===comboIdx}" data-cid="${c.id}"><b>${marcar(c.nombre||'Sin nombre', q)}</b><span class="sub">${esc(c.identificador||'')}${c.pais ? ' · '+esc(c.pais) : ''}</span>${chipsEtq(c)}</div>`).join('') + (D.contactos.length>8 && !q ? '<div class="combo-vacio">Escribí para filtrar…</div>' : '') : '<div class="combo-vacio">No hay contactos con ese nombre o número.</div>';
+  l.innerHTML = comboRes.length ? comboRes.map((c,i) => `<div class="combo-it${i===comboIdx?' act':''}" role="option" id="combo-o${i}" aria-selected="${i===comboIdx}" data-cid="${c.id}"><b>${marcar(nomC(c), q)}</b><span class="sub">${esc(c.identificador||'')}${c.pais ? ' · '+esc(c.pais) : ''}</span>${chipsEtq(c)}</div>`).join('') + (D.contactos.length>8 && !q ? '<div class="combo-vacio">Escribí para filtrar…</div>' : '') : '<div class="combo-vacio">No hay contactos con ese nombre o número.</div>';
   l.hidden = false; $('#tarea-contacto').setAttribute('aria-expanded','true');
   const a = $('#combo-o'+comboIdx); if(a) a.scrollIntoView({block:'nearest'});
 }
@@ -1409,7 +1420,7 @@ function vPanel(){
   <div class="dos">
     <div class="panel"><h3>Agenda de hoy · ${fmtFecha(h)}</h3>${hoy.length ? hoy.map(filaTurno).join('') : '<div class="vacio">No hay turnos para hoy.</div>'}
       ${prox.length ? `<h3 style="margin-top:20px">Próximos turnos</h3>${prox.map(t => `<div class="item"><div class="hora" style="font-size:14px">${fmtFecha(t.fecha).slice(0,5)}</div>${filaTurno(t).replace('<div class="item">','').replace(/<\/div>$/,'')}</div>`).join('')}` : ''}</div>
-    <div class="panel"><h3>Para atender</h3>${abiertas.length ? abiertas.map(q => `<div class="item"><div class="cuerpo"><b>${esc(q.contactos?.nombre || q.contactos?.identificador || 'Sin nombre')}</b><span class="sub">${q.medida ? `<span class="medida">${esc(q.medida)}</span> ` : ''}${fmtTs(q.creada)}${q.notas ? ' · '+esc(q.notas) : ''}</span></div>${pill(q.estado)}</div>`).join('') : '<div class="vacio">Todo al día.</div>'}</div>
+    <div class="panel"><h3>Para atender</h3>${abiertas.length ? abiertas.map(q => `<div class="item"><div class="cuerpo"><b>${esc(nomC(q.contactos))}${chipCanal(q.contactos?.identificador)}</b><span class="sub">${q.medida ? `<span class="medida">${esc(q.medida)}</span> ` : ''}${fmtTs(q.creada)}${q.notas ? ' · '+esc(q.notas) : ''}</span></div>${pill(q.estado)}</div>`).join('') : '<div class="vacio">Todo al día.</div>'}</div>
   </div></section>`;
 }
 function vAgenda(){
@@ -1450,7 +1461,7 @@ function consultasFiltradas(ignorarMedida){
 }
 function rangoConsultas(k){ const r = rangoPanel(k); fConsDesde = r.desde; fConsHasta = r.hasta; }
 const hayFiltrosCons = () => fSuc!=='todas' || fConsulta!=='todas' || fAsig!=='todos' || fConsBusca || fConsDesde || fConsHasta || fConsMedida || fConsPais || fConsOrden!=='recientes';
-function limpiarFiltrosCons(){ fSuc = 'todas'; fConsulta = 'todas'; fAsig = 'todos'; fConsBusca = ''; fConsDesde = ''; fConsHasta = ''; fConsMedida = ''; fConsPais = ''; fConsOrden = 'recientes'; }
+function limpiarFiltrosCons(){ fCanal = 'todos'; fSuc = 'todas'; fConsulta = 'todas'; fAsig = 'todos'; fConsBusca = ''; fConsDesde = ''; fConsHasta = ''; fConsMedida = ''; fConsPais = ''; fConsOrden = 'recientes'; }
 function exportarConsultas(){
   const l = consultasFiltradas(false).sort((a,b) => fConsOrden==='recientes' ? new Date(b.creada)-new Date(a.creada) : new Date(a.creada)-new Date(b.creada));
   const celda = v => { const t = String(v ?? '').replace(/\r?\n/g,' '); return /[",;]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
@@ -1478,6 +1489,7 @@ function vConsultas(){
     <td><input type="text" data-t="consultas" data-id="${q.id}" data-c="notas" value="${esc(q.notas||'')}" placeholder="Agregar nota" aria-label="Nota" style="width:100%;min-width:150px"><span class="guardado" hidden>✓</span></td>${esSup() ? `<td><button type="button" class="btn sec chico t-del-fila" data-del-q="${q.id}">Eliminar</button></td>` : ''}</tr>`; }).join('');
   const rangos = [['hoy','Hoy'],['7','7 días'],['30','30 días'],['mes','Este mes'],['todo','Todo']].map(([k,t]) => `<button class="btn sec chico" type="button" data-cons-rango="${k}">${t}</button>`).join('');
   return `<section class="vista"><div class="fila"><h2>Consultas <span class="sub">(${l.length}${l.length!==D.consultas.length ? ' de '+D.consultas.length : ''})</span></h2><div class="filtros"><input type="search" id="cons-busca" value="${esc(fConsBusca)}" placeholder="Buscar nombre, número, medida, modelo o nota" aria-label="Buscar en consultas" style="min-width:280px"><select id="f-consulta" aria-label="Filtrar consultas"><option value="todas">Todas</option><option value="calificadas">Calificadas</option>${ESTADOS_CONSULTA.map(e => `<option value="${e}">${e}</option>`).join('')}<option value="archivadas">Archivadas (${D.consultas.filter(archivada).length})</option></select>${selAsig()}
+    <select id="f-canal" aria-label="Filtrar por canal"><option value="todos">Todos los canales</option><option value="whatsapp" ${fCanal==='whatsapp'?'selected':''}>WhatsApp</option><option value="instagram" ${fCanal==='instagram'?'selected':''}>Instagram</option></select>
     <select id="f-suc" aria-label="Filtrar por sucursal"><option value="todas">Todas las sucursales</option>${SUCS.map(x => `<option value="${x.k}" ${x.k===fSuc?'selected':''}>${x.t}</option>`).join('')}<option value="sin" ${fSuc==='sin'?'selected':''}>Sin zona</option></select>
     <select id="f-cons-medida" aria-label="Filtrar por medida"><option value="">Todas las medidas</option>${Object.entries(cuentaMed).sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0])).map(([m,n]) => `<option value="${esc(m)}" ${m===fConsMedida?'selected':''}>${esc(m)} (${n})</option>`).join('')}</select>
     ${paises.length>1 ? `<select id="f-cons-pais" aria-label="Filtrar por país"><option value="">Todos los países</option>${paises.map(p => `<option value="${esc(p)}" ${p===fConsPais?'selected':''}>${esc(p)}</option>`).join('')}</select>` : ''}</div></div>
@@ -1506,7 +1518,7 @@ function tarjetaConsulta(q){
   const c = q.contactos ?? {}, t = turnoDe(q), suc = sucDeQ(q);
   const aviso = q.estado==='derivada' ? '<span class="aviso der">Necesita un asesor</span>' : '';
   return `<article class="tarjeta est-${q.estado}" draggable="true" data-id="${q.id}">
-    <div class="t-cab"><b>${esc(c.nombre||c.identificador||'Sin nombre')}</b><time title="${esc(fmtTs(q.creada))}">${relTs(q.creada)}</time>${esSup() ? `<button type="button" class="t-del" data-del-q="${q.id}" aria-label="Eliminar consulta" title="Eliminar consulta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>` : ''}</div>
+    <div class="t-cab"><b>${esc(nomC(c))}</b>${chipCanal(c.identificador)}<time title="${esc(fmtTs(q.creada))}">${relTs(q.creada)}</time>${esSup() ? `<button type="button" class="t-del" data-del-q="${q.id}" aria-label="Eliminar consulta" title="Eliminar consulta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>` : ''}</div>
     <div class="t-meta"><span class="suc ${suc||'sin'}"><i></i>${esc(nomSuc(suc))}</span>${aviso}</div>
     ${chipsEtq(ctDeId(q.contacto_id))}
     <div class="t-ped">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${q.medida ? `<span class="medida">${esc(q.medida)}</span>` : '<span class="sub">Sin medida</span>'} <span class="sub">${esc(q.modelo||'')}</span></div>
@@ -1555,17 +1567,19 @@ function vPipeline(){
   const cuentaSuc = k => baseQ.filter(q => sucDeQ(q)===k).length;
   const sinZona = baseQ.filter(q => !sucDeQ(q)).length;
   const tabsSuc = `<div class="tabs-suc" role="tablist" aria-label="Sucursal"><button type="button" class="tab-suc ${fSuc==='todas'?'on':''}" data-suc="todas">Todas <span class="n">${baseQ.length}</span></button>${SUCS.map(x => `<button type="button" class="tab-suc ${fSuc===x.k?'on':''}" data-suc="${x.k}">${x.t} <span class="n">${cuentaSuc(x.k)}</span></button>`).join('')}${sinZona ? `<button type="button" class="tab-suc ${fSuc==='sin'?'on':''}" data-suc="sin">Sin zona <span class="n">${sinZona}</span></button>` : ''}</div>`;
+  const cuentaCan = k => D.consultas.filter(q => !archivada(q) && pasaAsig(q) && pasaFechaQ(q) && (k==='todos' || canalDe(q.contactos?.identificador ?? ctDeId(q.contacto_id)?.identificador)===k)).length;
+  const tabsCanal = `<div class="tabs-suc" role="tablist" aria-label="Canal">${[['todos','Todos los canales'],['whatsapp','WhatsApp'],['instagram','Instagram']].map(([k,t]) => `<button type="button" class="tab-suc ${fCanal===k?'on':''}" data-canal="${k}">${t} <span class="n">${cuentaCan(k)}</span></button>`).join('')}</div>`;
   const conConsulta = new Set(D.consultas.map(q => q.contacto_id));
   const nuevos = D.contactos.filter(c => !conConsulta.has(c.id) && (pasaFecha(c.primer_contacto) || pasaFecha(c.ultimo_contacto)));
   const cols = ETAPAS.map(e => {
     const items = e.k==='nuevo'
-      ? (fAsig!=='todos' ? [] : nuevos.filter(c => fSuc==='todas' || (fSuc==='sin' ? !sucDeC(c) : sucDeC(c)===fSuc))).map(c => `<article class="tarjeta" draggable="true" data-contacto="${c.id}"><b>${esc(c.nombre||'Sin nombre')}</b>${chipsEtq(c)}<span class="sub">${esc(c.identificador)} · escribió ${fmtTs(c.primer_contacto)}</span><div class="acc">${btnChat(c)}<select data-mover-c="${c.id}" aria-label="Mover a otra etapa"><option value="">Mover a…</option>${ETAPAS.filter(e => e.k!=='nuevo').map(e => `<option value="${e.k}">${e.t}</option>`).join('')}</select></div></article>`)
+      ? (fAsig!=='todos' ? [] : nuevos.filter(c => pasaCanal(c.identificador) && (fSuc==='todas' || (fSuc==='sin' ? !sucDeC(c) : sucDeC(c)===fSuc)))).map(c => `<article class="tarjeta" draggable="true" data-contacto="${c.id}"><b>${esc(nomC(c))}</b>${chipCanal(c.identificador)}${chipsEtq(c)}<span class="sub">${esIG(c.identificador) ? 'Instagram' : esc(c.identificador)} · escribió ${fmtTs(c.primer_contacto)}</span><div class="acc">${btnChat(c)}<select data-mover-c="${c.id}" aria-label="Mover a otra etapa"><option value="">Mover a…</option>${ETAPAS.filter(e => e.k!=='nuevo').map(e => `<option value="${e.k}">${e.t}</option>`).join('')}</select></div></article>`)
       : D.consultas.filter(q => q.estado===e.k && pasaAsig(q) && pasaSuc(q) && !archivada(q) && pasaFechaQ(q)).map(tarjetaConsulta);
     return `<div class="col" data-etapa="${e.k}" style="--c:${e.c}"><h3><span class="pt"></span>${e.t}<span class="ct">${items.length}</span></h3>${items.join('') || '<div class="vacio-col">Sin elementos</div>'}</div>`;
   }).join('');
   const rangosP = [['hoy','Hoy'],['7','7 días'],['30','30 días'],['mes','Este mes'],['todo','Todo']].map(([k,t]) => { const r = rangoPanel(k), on = r.desde===fPipeDesde && r.hasta===fPipeHasta; return `<button class="btn ${on?'':'sec'} chico" type="button" data-pipe-rango="${k}" aria-pressed="${on}">${t}</button>`; }).join('');
   const filtroFecha = `<div class="fila" style="margin-top:-6px"><div class="filtros" style="align-items:center"><span class="sub">Con actividad:</span>${rangosP}<label class="sub" style="display:flex;gap:6px;align-items:center">Desde<input type="date" id="f-pipe-desde" value="${esc(fPipeDesde)}" max="${esc(fPipeHasta)}"></label><label class="sub" style="display:flex;gap:6px;align-items:center">Hasta<input type="date" id="f-pipe-hasta" value="${esc(fPipeHasta)}" min="${esc(fPipeDesde)}"></label></div></div>`;
-  return `<section class="vista"><div class="fila"><h2>Pipeline</h2><span class="sub">Arrastrá una tarjeta a otra columna o usá "Mover a…" para cambiar la etapa.${D.consultas.some(archivada) ? ` · ${D.consultas.filter(archivada).length} archivadas por inactividad (están en Consultas)` : ''}</span><div class="filtros">${selAsig()}</div></div>${filtroFecha}${tabsSuc}<div class="tablero">${cols}</div></section>`;
+  return `<section class="vista"><div class="fila"><h2>Pipeline</h2><span class="sub">Arrastrá una tarjeta a otra columna o usá "Mover a…" para cambiar la etapa.${D.consultas.some(archivada) ? ` · ${D.consultas.filter(archivada).length} archivadas por inactividad (están en Consultas)` : ''}</span><div class="filtros">${selAsig()}</div></div>${filtroFecha}${tabsCanal}${tabsSuc}<div class="tablero">${cols}</div></section>`;
 }
 async function moverContacto(contactoId, etapa){
   const c = D.contactos.find(x => x.id===contactoId); if(!c) return;
@@ -1796,7 +1810,7 @@ function vCalendario(){
     if(x.k==='x'){ const t = x.t, c = t.contacto_id ? ctDeId(t.contacto_id) : null;
       return `<div class="item"><div class="hora">${t.hora ? fmtHora(t.hora) : '—'}</div><div class="cuerpo"><b>${t.contacto_id ? `<a href="#" class="wa" data-ficha="${t.contacto_id}">${esc(t.titulo)}</a>` : esc(t.titulo)}</b><span class="sub"><span class="pill ${t.estado==='hecha'?'p-confirmado':'p-abierta'}">tarea ${t.estado}</span> ${esc(nomOp(t.asignado_a))}${c ? ' · '+esc(c.nombre||c.identificador) : ''}${t.detalle ? ' · '+esc(t.detalle) : ''}</span></div>${botonesTarea(t)}</div>`; }
     const t = x.t, c = cliente(t), q = t.consultas ?? {};
-    return `<div class="item"><div class="hora">${fmtHora(t.hora)}</div><div class="cuerpo"><b>${esc(c.nombre||c.identificador||'Sin nombre')}</b><span class="sub">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${esc(q.medida||'')} ${esc(q.modelo||'')} · ${esc(t.modalidad||'')}${t.observaciones ? ' · '+esc(t.observaciones) : ''}</span></div>${btnChat(c)}<select data-t="turnos" data-id="${t.id}" data-c="estado" aria-label="Estado del turno">${ESTADOS_TURNO.map(e => `<option value="${e}" ${e===t.estado?'selected':''}>${e.replace('_',' ')}</option>`).join('')}</select><span class="guardado" hidden>✓</span></div>`; }).join('');
+    return `<div class="item"><div class="hora">${fmtHora(t.hora)}</div><div class="cuerpo"><b>${esc(nomC(c))}</b><span class="sub">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${esc(q.medida||'')} ${esc(q.modelo||'')} · ${esc(t.modalidad||'')}${t.observaciones ? ' · '+esc(t.observaciones) : ''}</span></div>${btnChat(c)}<select data-t="turnos" data-id="${t.id}" data-c="estado" aria-label="Estado del turno">${ESTADOS_TURNO.map(e => `<option value="${e}" ${e===t.estado?'selected':''}>${e.replace('_',' ')}</option>`).join('')}</select><span class="guardado" hidden>✓</span></div>`; }).join('');
   const dom = new Date(diaSel+'T00:00:00').getDay()===0;
   return `<section class="vista"><div class="fila"><div class="mesnav"><button class="btn sec chico" type="button" data-mes="-1" aria-label="Mes anterior">‹</button><h2>${MESES[m]} ${y}</h2><button class="btn sec chico" type="button" data-mes="1" aria-label="Mes siguiente">›</button><button class="btn sec chico" type="button" data-hoy="1">Hoy</button></div><div class="filtros">${toggleAgenda()}<select id="f-cal-tareas" aria-label="Tareas en el calendario"><option value="mias">Mis tareas</option><option value="todas">Todas las tareas</option><option value="no">Sin tareas</option></select></div></div>
   <div class="cal">${celdas}</div>
@@ -1915,6 +1929,7 @@ $('#main').addEventListener('change', async e => {
   if(el.id==='f-cons-medida'){ fConsMedida = el.value; return pintar(); }
   if(el.dataset.selQ){ const id = Number(el.dataset.selQ); el.checked ? selCons.add(id) : selCons.delete(id); return pintar(); }
   if(el.dataset.selAll){ const ids = consultasFiltradas(false).map(q => q.id); ids.forEach(i => el.checked ? selCons.add(i) : selCons.delete(i)); return pintar(); }
+  if(el.id==='f-canal'){ fCanal = el.value; return pintar(); }
   if(el.id==='f-suc'){ fSuc = el.value; guardarSuc(); return pintar(); }
   if(el.dataset.sucQ){ return cambiarSuc(Number(el.dataset.sucQ), el.value); }
   if(el.id==='f-cons-pais'){ fConsPais = el.value; return pintar(); }
