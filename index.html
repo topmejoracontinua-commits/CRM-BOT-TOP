@@ -611,6 +611,12 @@ a.wa[data-ficha]:hover{text-decoration-color:var(--marca)}
   .wrap>header .logo-top img{height:44px;max-width:100%;object-fit:contain}
   .wrap>header nav{padding-top:14px;border-top:1px solid var(--linea)}
 }
+.t-cab{flex-wrap:wrap;align-items:center;row-gap:6px}
+.t-cab b{flex:1 1 100%;min-width:0;overflow-wrap:break-word;word-break:normal;hyphens:auto}
+.t-cab .chip-canal{margin-left:0}
+.t-cab time{margin-left:0}
+.t-cab .t-del{margin-left:auto}
+.t-cab time+.t-del{margin-left:auto}
 </style>
 </head>
 <body>
@@ -694,7 +700,8 @@ const fmtTs = t => { const d = new Date(t); return d.toLocaleDateString('es-PY',
 /* Canal: los contactos de Instagram se guardan con identificador 'ig-<id>'; el resto es WhatsApp */
 const esIG = id => String(id||'').startsWith('ig-');
 const canalDe = id => esIG(id) ? 'instagram' : 'whatsapp';
-const nomC = c => (c && c.nombre) || (c && esIG(c.identificador) ? 'Instagram …' + String(c.identificador).slice(-4) : (c && c.identificador)) || 'Sin nombre';
+const nomC = c => (c && c.nombre) || (c && c.usuario_ig ? '@' + c.usuario_ig : '') || (c && esIG(c.identificador) ? 'Instagram …' + String(c.identificador).slice(-4) : (c && c.identificador)) || 'Sin nombre';
+const linkIG = u => 'https://www.instagram.com/' + encodeURIComponent(String(u||'').replace(/^@/,'')) + '/';
 const chipCanal = id => esIG(id) ? '<span class="chip-canal ig">Instagram</span>' : '<span class="chip-canal wa">WhatsApp</span>';
 let fCanal = 'todos';
 const pasaCanal = id => fCanal==='todos' || canalDe(id)===fCanal;
@@ -815,7 +822,7 @@ const primerNombre = n => (n||'').trim().split(/\s+/)[0] || '';
 async function abrirChat(ident, nombre, tab='conv'){
   if(fotoPend){ URL.revokeObjectURL(fotoPend.url); fotoPend = null; }
   chatTab = tab; chatCtx = {ident, nombre, msgs:[], error:null, cargando:true};
-  $('#chat-titulo').textContent = nombre || nomC({identificador:ident}); $('#chat-sub').textContent = esIG(ident) ? 'Instagram · sin teléfono' : 'WhatsApp ' + ident;
+  const _ct = contactoDe(ident) || {identificador:ident}; $('#chat-titulo').textContent = nombre || nomC(_ct); $('#chat-sub').textContent = esIG(ident) ? 'Instagram' + (_ct.usuario_ig ? ' · @' + _ct.usuario_ig : ' · sin teléfono') : 'WhatsApp ' + ident;
   $('#velo').hidden = false; renderChat(); renderPie();
   try{ chatCtx.msgs = (await traerChat(ident)).filter(x => { const t = textoMsg(x.message); return t && !esTecnico(t); }); }
   catch(err){ chatCtx.error = err.message || String(err); }
@@ -908,7 +915,7 @@ function chatEtapaHTML(){
 }
 function chatBarraHTML(){
   const c = chatCtx, num = String(c.ident).replace(/\D/g,'');
-  return `<div class="seg" role="group" aria-label="Vista del chat"><button type="button" data-ctab="conv" aria-pressed="${chatTab==='conv'}">Conversación</button><button type="button" data-ctab="res" aria-pressed="${chatTab==='res'}">Resumen</button></div>${chipCanal(c.ident)}${esIG(c.ident) ? '<a class="btn sec chico" href="https://www.instagram.com/direct/inbox/" target="_blank" rel="noopener">Abrir Instagram</a>' : `<a class="btn wa-btn chico" href="https://wa.me/${num}" target="_blank" rel="noopener">Abrir en WhatsApp</a>`}<button class="btn sec chico" type="button" data-copiar-chat="1">Copiar conversación</button>${(() => { const ct = contactoDe(c.ident); return ct ? `<div class="etqs" style="flex-basis:100%">${chipsEtq(ct)}<button class="btn sec chico" type="button" data-etq="${ct.id}">Etiquetas</button>${esSup() && D.perfiles.length ? `<button class="btn sec chico" type="button" data-nueva-tarea="${ct.id}">+ Tarea</button>` : ''}</div>${chatEtapaHTML()}` : ''; })()}`;
+  return `<div class="seg" role="group" aria-label="Vista del chat"><button type="button" data-ctab="conv" aria-pressed="${chatTab==='conv'}">Conversación</button><button type="button" data-ctab="res" aria-pressed="${chatTab==='res'}">Resumen</button></div>${chipCanal(c.ident)}${esIG(c.ident) ? `${contactoDe(c.ident)?.usuario_ig ? `<a class="btn sec chico" href="${linkIG(contactoDe(c.ident).usuario_ig)}" target="_blank" rel="noopener">Ver perfil @${esc(contactoDe(c.ident).usuario_ig)}</a>` : ''}<a class="btn sec chico" href="https://www.instagram.com/direct/inbox/" target="_blank" rel="noopener">Abrir Instagram</a>` : `<a class="btn wa-btn chico" href="https://wa.me/${num}" target="_blank" rel="noopener">Abrir en WhatsApp</a>`}<button class="btn sec chico" type="button" data-copiar-chat="1">Copiar conversación</button>${(() => { const ct = contactoDe(c.ident); return ct ? `<div class="etqs" style="flex-basis:100%">${chipsEtq(ct)}<button class="btn sec chico" type="button" data-etq="${ct.id}">Etiquetas</button>${esSup() && D.perfiles.length ? `<button class="btn sec chico" type="button" data-nueva-tarea="${ct.id}">+ Tarea</button>` : ''}</div>${chatEtapaHTML()}` : ''; })()}`;
 }
 function pintarBarraChat(){ if(chatCtx) $('#chat-barra').innerHTML = chatBarraHTML(); }
 function renderChat(){
@@ -942,7 +949,7 @@ function resumenHTML(c){
   const num = String(c.ident).replace(/\D/g,'');
   return `<div class="res">
    <div class="bloque accion"><h4>Qué hacer ahora</h4><div>${esc(accion)}</div><div class="botones">${esIG(c.ident) ? '' : `<a class="btn wa-btn chico" href="https://wa.me/${num}?text=${encodeURIComponent(sugerido)}" target="_blank" rel="noopener">WhatsApp con mensaje sugerido</a>`}${q && q.estado!=='perdida' ? `<button class="btn chico" type="button" data-agendar="${q.id}">${t ? 'Reprogramar visita' : 'Agendar visita'}</button>` : ''}</div><div class="sub" style="margin-top:8px">“${esc(sugerido)}”</div></div>
-   <div class="bloque"><h4>Cliente</h4><dl><dt>Nombre</dt><dd>${esc(c.nombre||ct.nombre||nomC({identificador:c.ident}))}</dd><dt>Canal</dt><dd>${esIG(c.ident) ? 'Instagram (sin teléfono: pedile un número si hace falta)' : 'WhatsApp · '+esc(c.ident)}</dd><dt>País</dt><dd>${esc(ct.pais||'—')}</dd><dt>Primer contacto</dt><dd>${ct.primer_contacto ? fmtTs(ct.primer_contacto) : '—'}</dd><dt>Último contacto</dt><dd>${ct.ultimo_contacto ? fmtTs(ct.ultimo_contacto) : '—'}</dd><dt>Nos conoció por</dt><dd><select data-origen="${ct.id}" aria-label="Cómo nos conoció"><option value="">Sin dato</option>${ORIGENES.map(o => `<option value="${o[0]}" ${ct.origen===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></dd><dt>Mensajes</dt><dd>${humanos.length} del cliente, ${bots.length} del bot</dd></dl></div>
+   <div class="bloque"><h4>Cliente</h4><dl><dt>Nombre</dt><dd>${esc(c.nombre||ct.nombre||nomC(ct.identificador ? ct : {identificador:c.ident}))}</dd><dt>Canal</dt><dd>${esIG(c.ident) ? (ct.usuario_ig ? `Instagram · <a href="${linkIG(ct.usuario_ig)}" target="_blank" rel="noopener">@${esc(ct.usuario_ig)}</a>` : 'Instagram') + ' (sin teléfono: pedile un número si hace falta)' : 'WhatsApp · '+esc(c.ident)}</dd><dt>País</dt><dd>${esc(ct.pais||'—')}</dd><dt>Primer contacto</dt><dd>${ct.primer_contacto ? fmtTs(ct.primer_contacto) : '—'}</dd><dt>Último contacto</dt><dd>${ct.ultimo_contacto ? fmtTs(ct.ultimo_contacto) : '—'}</dd><dt>Nos conoció por</dt><dd><select data-origen="${ct.id}" aria-label="Cómo nos conoció"><option value="">Sin dato</option>${ORIGENES.map(o => `<option value="${o[0]}" ${ct.origen===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></dd><dt>Mensajes</dt><dd>${humanos.length} del cliente, ${bots.length} del bot</dd></dl></div>
    ${q ? `<div class="bloque"><h4>Pedido</h4><dl><dt>Medida</dt><dd>${q.medida ? `<span class="medida">${esc(q.medida)}</span>` : '—'}</dd><dt>Modelo</dt><dd>${esc(q.modelo||'—')}</dd><dt>Cantidad</dt><dd>${esc(q.cantidad ?? '—')}</dd><dt>Etapa</dt><dd>${pill(q.estado)}</dd>${t ? `<dt>Visita</dt><dd>${fmtFecha(t.fecha)} ${fmtHora(t.hora)} · ${esc(t.modalidad||'')} · ${pill(t.estado)}</dd>${t.observaciones ? `<dt>Observaciones</dt><dd>${esc(t.observaciones)}</dd>` : ''}` : ''}${q.monto!=null ? `<dt>Monto</dt><dd>${fmtUSD(q.monto)}</dd>` : ''}${q.notas ? `<dt>Notas</dt><dd>${esc(q.notas)}</dd>` : ''}${qs.length>1 ? `<dt>Otras consultas</dt><dd>${qs.length-1}</dd>` : ''}</dl></div>` : ''}
    ${(() => { const ts = D.tareas.filter(t => ct.id!=null && t.contacto_id===ct.id && t.estado==='pendiente'); return ts.length ? `<div class="bloque"><h4>Tareas con este cliente</h4>${ts.map(t => `<div>${esc(t.titulo)} <span class="sub">· ${esc(nomOp(t.asignado_a))} · ${esc(vencPlano(t))}${t.hora ? ' '+t.hora.slice(0,5) : ''}</span></div>`).join('')}</div>` : ''; })()}
    <div class="bloque"><h4>Últimos mensajes</h4><dl><dt>Cliente</dt><dd class="cita">${ultCli ? esc(ultCli) : '—'}</dd><dt>Bot</dt><dd class="cita">${ultBot ? esc(ultBot.length>260 ? ultBot.slice(0,260)+'…' : ultBot) : '—'}</dd></dl></div></div>`;
