@@ -617,6 +617,10 @@ a.wa[data-ficha]:hover{text-decoration-color:var(--marca)}
 .t-cab time{margin-left:0}
 .t-cab .t-del{margin-left:auto}
 .t-cab time+.t-del{margin-left:auto}
+.espera{font-size:12px;font-weight:700;padding:4px 9px;border-radius:6px;align-self:flex-start}
+.espera.en{color:#b7791f;background:#b7791f1f}
+.espera.tarde{color:var(--rojo);background:color-mix(in srgb,var(--rojo) 13%,transparent)}
+.espera.ok{color:#16a34a;background:#16a34a1a}
 </style>
 </head>
 <body>
@@ -728,6 +732,8 @@ function sucPorTel(id){
 const sucDeC = c => (c && (c.sucursal || sucPorTel(c.identificador))) || null;
 const sucDeQ = q => q.sucursal || sucPorTel(q.contactos?.identificador) || sucDeC(D.contactos.find(x => x.id===q.contacto_id)) || null;
 const pasaSuc = q => pasaCanal(q.contactos?.identificador ?? ctDeId(q.contacto_id)?.identificador) && (fSuc==='todas' || (fSuc==='sin' ? !sucDeQ(q) : sucDeQ(q)===fSuc));
+const PLAZO_ASESOR_MIN = 15;   /* estándar: un cliente en "Necesita asesor" no espera más que esto */
+let TR_OK = true;
 let fCalTareas = null, UID = null, EMAIL = '', ROLES_OK = true, fAsig = 'todos', fTareas = null, fTareaOp = 'todos';
 const perfilDe = id => D.perfiles.find(p => p.user_id===id);
 const yo = () => perfilDe(UID) || {rol:'operador', nombre:''};
@@ -753,7 +759,7 @@ function demoData(){
   const consultas = [
     {id:1,contacto_id:1,medida:'265/60R18',modelo:'Firestone SU318',cantidad:4,lead_calificado:true,estado:'agendada',creada:new Date(Date.now()-3600000*6).toISOString(),notas:null,contactos:contactos[0]},
     {id:2,contacto_id:2,medida:'205/55R16',modelo:'Hankook Kinergy',cantidad:2,lead_calificado:true,estado:'agendada',creada:new Date(Date.now()-3600000*30).toISOString(),notas:'Prefiere colocación por la mañana',contactos:contactos[1]},
-    {id:3,contacto_id:3,medida:'255/70R16',modelo:null,cantidad:4,lead_calificado:true,estado:'derivada',creada:new Date(Date.now()-3600000*3).toISOString(),notas:'Pidió hablar con un asesor',contactos:contactos[2]},
+    {id:3,contacto_id:3,medida:'255/70R16',modelo:null,cantidad:4,lead_calificado:true,estado:'derivada',derivada_en:new Date(Date.now()-60000*22).toISOString(),creada:new Date(Date.now()-3600000*3).toISOString(),notas:'Pidió hablar con un asesor',contactos:contactos[2]},
     {id:4,contacto_id:4,medida:'215/55R18',modelo:null,cantidad:null,lead_calificado:false,estado:'abierta',creada:new Date().toISOString(),notas:null,contactos:contactos[3]}];
   consultas.push({id:8,contacto_id:5,medida:'11R22.5',modelo:'Firestone',cantidad:24,lead_calificado:true,estado:'mayorista',creada:new Date(Date.now()-3600000).toISOString(),notas:'[Mayorista] Gomería, quiere 24 cubiertas camión con precio por cantidad',contactos:contactos[4]});
   consultas.push({id:5,contacto_id:2,medida:'225/65R17',modelo:'Firestone',cantidad:4,lead_calificado:true,estado:'cerrada',monto:520000,cerrada_en:new Date().toISOString(),creada:new Date(Date.now()-86400000*4).toISOString(),notas:null,contactos:contactos[1]},
@@ -776,7 +782,14 @@ function demoData(){
     {id:4,titulo:'Cargar el monto de la venta de Lucía',detalle:null,asignado_a:'u3',creada_por:'u1',vence:null,estado:'hecha',creada:new Date().toISOString(),hecha_en:new Date().toISOString()}];
   const msgdia = []; for(let n=0;n<40;n++){ const x = new Date(); x.setDate(x.getDate()-n); const base = [14,22,9,31,18,26,12][n%7] + (n%5)*2; msgdia.push({dia:`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`, recibidos:base, enviados:base+3, conversaciones:Math.max(2,Math.round(base/4))}); }
   MSG_OK = true;
-  return {contactos,consultas,turnos,perfiles,tareas,msgdia,ind:{total_leads:4,leads_calificados:3,ventas_agendadas:2}};
+  const mm = n => new Date(Date.now()-60000*n).toISOString();
+  const tr = [{consulta_id:3,contacto_id:3,derivada_en:mm(22),primera_respuesta:null,asesor:null},
+    {consulta_id:1,contacto_id:1,derivada_en:mm(60*30),primera_respuesta:mm(60*30-6),asesor:'Juan'},
+    {consulta_id:2,contacto_id:2,derivada_en:mm(60*52),primera_respuesta:mm(60*52-12),asesor:'María'},
+    {consulta_id:5,contacto_id:2,derivada_en:mm(60*80),primera_respuesta:mm(60*80-34),asesor:'Juan'},
+    {consulta_id:6,contacto_id:3,derivada_en:mm(60*100),primera_respuesta:mm(60*100-9),asesor:'María'},
+    {consulta_id:7,contacto_id:1,derivada_en:mm(60*120),primera_respuesta:mm(60*120-4),asesor:'María'}];
+  return {contactos,consultas,turnos,perfiles,tareas,msgdia,tr,ind:{total_leads:4,leads_calificados:3,ventas_agendadas:2}};
 }
 async function cargar(){
   $('#msg').textContent = '';
@@ -794,7 +807,9 @@ async function cargar(){
   ROLES_OK = !pf.error && !tr.error;
   const md = await db.from('mensajes_por_dia').select('*').order('dia',{ascending:false}).limit(400);
   MSG_OK = !md.error;
-  D = {contactos:c.data, consultas:q.data, turnos:t.data, perfiles:pf.error ? [] : pf.data, tareas:tr.error ? [] : tr.data, msgdia:md.error ? [] : md.data, ind:i.data};
+  const trr = await db.from('tiempos_respuesta').select('*').order('derivada_en',{ascending:false}).limit(3000);
+  TR_OK = !trr.error;
+  D = {contactos:c.data, consultas:q.data, turnos:t.data, perfiles:pf.error ? [] : pf.data, tareas:tr.error ? [] : tr.data, msgdia:md.error ? [] : md.data, tr:trr.error ? [] : trr.data, ind:i.data};
 }
 async function actualizar(tabla, id, campos){
   if(DEMO){ const fila = D[tabla].find(x => x.id===id); Object.assign(fila, campos); return; }
@@ -1407,6 +1422,33 @@ function bloqueActividad(){
   ${bloqueOrigen(nuevos)}
   </div>`;
 }
+function bloqueRespuesta(){
+  const r = rangoPanel(fPanel), sup = esSup();
+  if(!TR_OK) return sup ? `<div class="panel" style="margin-bottom:20px"><h3>Tiempo de respuesta del asesor</h3><div class="sub">Para ver este indicador falta correr <b>tiempos_respuesta.sql</b> en Supabase.</div></div>` : '';
+  const filas = (D.tr||[]).filter(x => dentro(x.derivada_en, r)).map(x => ({...x, min:minResp(x), q:D.consultas.find(c => c.id===x.consulta_id)}));
+  const resp = filas.filter(x => x.min!=null), mins = resp.map(x => x.min);
+  const prom = mins.length ? mins.reduce((a,b) => a+b, 0)/mins.length : null, med = mediana(mins);
+  const enPlazo = resp.filter(x => x.min <= PLAZO_ASESOR_MIN).length;
+  const espera = D.consultas.filter(q => q.estado==='derivada' && !trDe(q.id)?.primera_respuesta);
+  const peor = espera.length ? Math.max(...espera.map(q => (Date.now() - new Date(q.derivada_en || q.creada))/60000)) : null;
+  const sinReg = filas.length - resp.length - espera.filter(q => filas.some(x => x.consulta_id===q.id)).length;
+  const kpi = (et,n,peq,cls='') => `<div class="kpi ${cls}"><div class="etq">${et}</div><div class="n" style="font-size:${String(n).length>7?28:36}px">${n}</div><small>${peq}</small></div>`;
+  const agrupar = (clave) => { const g = new Map(); filas.forEach(x => { const k = clave(x); if(!g.has(k)) g.set(k, []); g.get(k).push(x); }); return [...g.entries()]; };
+  const fila = (t, l) => { const rr = l.filter(x => x.min!=null), mm = rr.map(x => x.min), p = mm.length ? mm.reduce((a,b) => a+b,0)/mm.length : null; return `<tr><td><b>${esc(t)}</b></td><td>${l.length}</td><td>${rr.length}</td><td>${fmtMin(mediana(mm))}</td><td>${fmtMin(p)}</td><td>${rr.length ? pct(rr.filter(x => x.min<=PLAZO_ASESOR_MIN).length, rr.length)+'%' : '-'}</td></tr>`; };
+  const cab = (a) => `<thead><tr><th>${a}</th><th>Derivaciones</th><th>Respondidas</th><th>Mediana</th><th>Promedio</th><th>Dentro de ${PLAZO_ASESOR_MIN} min</th></tr></thead>`;
+  const porSuc = agrupar(x => (x.q ? sucDeQ(x.q) : null) || null).map(([k,l]) => [nomSuc(k), l]).sort((a,b) => a[0].localeCompare(b[0]));
+  const porAse = agrupar(x => x.asesor || 'Sin nombre').filter(([k,l]) => l.some(x => x.min!=null)).sort((a,b) => b[1].length - a[1].length);
+  return `<div class="panel" style="margin-bottom:20px"><h3>Tiempo de respuesta del asesor · ${esc(etqPanel(fPanel))}</h3>
+    <div class="kpis" style="margin-bottom:14px">
+      ${kpi('Mediana', fmtMin(med), 'Desde que pidió asesor hasta la primera respuesta', '')}
+      ${kpi('Promedio', fmtMin(prom), 'Lo afectan las derivaciones fuera de horario')}
+      ${kpi('Dentro de '+PLAZO_ASESOR_MIN+' min', resp.length ? pct(enPlazo, resp.length)+'%' : '-', `${enPlazo} de ${resp.length} respondidas`)}
+      ${kpi('Esperando ahora', espera.length, peor!=null ? 'La más antigua: '+fmtMin(peor) : 'Nadie en espera')}
+    </div>
+    ${sup && filas.length ? `<div class="tabla"><table>${cab('Sucursal')}<tbody>${porSuc.map(([t,l]) => fila(t,l)).join('')}</tbody></table></div>
+    ${porAse.length ? `<div class="tabla" style="margin-top:12px"><table>${cab('Asesor que respondió')}<tbody>${porAse.map(([t,l]) => fila(t,l)).join('')}</tbody></table></div>` : ''}` : ''}
+    <div class="sub" style="margin-top:8px">Mide desde que la consulta pasó a <b>Necesita asesor</b> hasta el primer mensaje de un asesor enviado desde el CRM. Lo que se responde desde el celular no queda registrado.${sinReg>0 ? ` ${sinReg} ${sinReg===1?'derivación quedó':'derivaciones quedaron'} sin respuesta registrada.` : ''}</div></div>`;
+}
 function vPanel(){
   const h = hoyStr(), i = D.ind;
   const hoy = D.turnos.filter(t => t.fecha===h && !['cancelado','no_vino'].includes(t.estado));
@@ -1421,6 +1463,7 @@ function vPanel(){
     <div class="kpi"><div class="etq">Perdidos por stock</div><div class="n">${D.consultas.filter(q => q.estado==='perdida' && q.motivo_perdida==='sin_stock').length}</div><small>Pedidos de medidas sin stock</small></div>
   </div>
   ${bloqueActividad()}
+  ${bloqueRespuesta()}
   ${bloqueMisTareas()}
   ${bloqueIngresos()}
   ${bloqueVentasSuc()}
@@ -1521,12 +1564,24 @@ function turnoDe(q){
   return D.turnos.filter(t => t.consulta_id===q.id && !['cancelado','no_vino'].includes(t.estado)).sort((a,b) => (a.fecha+(a.hora||'')).localeCompare(b.fecha+(b.hora||'')))[0];
 }
 const relTs = t => { const m = Math.max(0,Math.round((Date.now()-new Date(t))/60000)); if(m<1) return 'ahora'; if(m<60) return `hace ${m} min`; const h = Math.round(m/60); if(h<24) return `hace ${h} h`; const d = Math.round(h/24); return d===1 ? 'ayer' : `hace ${d} días`; };
+const trDe = id => (D.tr||[]).find(x => x.consulta_id===id);
+const minResp = r => r && r.primera_respuesta && r.derivada_en ? Math.max(0, (new Date(r.primera_respuesta) - new Date(r.derivada_en)) / 60000) : null;
+const fmtMin = m => { if(m==null || isNaN(m)) return '-'; if(m<1) return 'menos de 1 min'; if(m<60) return Math.round(m)+' min'; if(m<1440){ const h = Math.floor(m/60), mi = Math.round(m%60); return mi ? `${h} h ${mi} min` : `${h} h`; } return (Math.round(m/144)/10).toString().replace('.',',')+' días'; };
+const mediana = a => { if(!a.length) return null; const o = [...a].sort((x,y) => x-y), k = Math.floor(o.length/2); return o.length%2 ? o[k] : (o[k-1]+o[k])/2; };
+function badgeEspera(q){
+  if(q.estado!=='derivada') return '';
+  const r = trDe(q.id), resp = minResp(r);
+  if(resp!=null) return `<div class="espera ok">Respondida en ${fmtMin(resp)}${r.asesor ? ' · '+esc(r.asesor) : ''}</div>`;
+  const m = (Date.now() - new Date(q.derivada_en || q.creada)) / 60000, tarde = m > PLAZO_ASESOR_MIN;
+  return `<div class="espera ${tarde?'tarde':'en'}">Esperando ${fmtMin(m)}${tarde ? ' · fuera de plazo' : ''}</div>`;
+}
 function tarjetaConsulta(q){
   const c = q.contactos ?? {}, t = turnoDe(q), suc = sucDeQ(q);
   const aviso = q.estado==='derivada' ? '<span class="aviso der">Necesita un asesor</span>' : '';
   return `<article class="tarjeta est-${q.estado}" draggable="true" data-id="${q.id}">
     <div class="t-cab"><b>${esc(nomC(c))}</b>${chipCanal(c.identificador)}<time title="${esc(fmtTs(q.creada))}">${relTs(q.creada)}</time>${esSup() ? `<button type="button" class="t-del" data-del-q="${q.id}" aria-label="Eliminar consulta" title="Eliminar consulta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>` : ''}</div>
     <div class="t-meta"><span class="suc ${suc||'sin'}"><i></i>${esc(nomSuc(suc))}</span>${aviso}</div>
+    ${badgeEspera(q)}
     ${chipsEtq(ctDeId(q.contacto_id))}
     <div class="t-ped">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${q.medida ? `<span class="medida">${esc(q.medida)}</span>` : '<span class="sub">Sin medida</span>'} <span class="sub">${esc(q.modelo||'')}</span></div>
     ${t ? `<div class="sub">Visita: <b style="display:inline;color:var(--texto)">${fmtFecha(t.fecha)} ${fmtHora(t.hora)}</b> · ${esc(t.modalidad||'')}</div>` : ''}
@@ -1606,7 +1661,7 @@ async function moverConsulta(id, etapa){
   if(etapa==='cerrada') return pedirMonto(id, true);
   if(etapa==='perdida') return pedirMotivo(id);
   const antes = q.estado;
-  try{ await actualizar('consultas', id, {estado:etapa}); q.estado = etapa; pintar(); }
+  try{ await actualizar('consultas', id, {estado:etapa}); q.estado = etapa; if(etapa==='derivada') q.derivada_en = new Date().toISOString(); pintar(); }
   catch(err){ q.estado = antes; $('#msg').textContent = 'No se pudo mover: ' + (err.message||err); }
 }
 let ventaId = null, ventaMover = false;
