@@ -1432,21 +1432,26 @@ function bloqueRespuesta(){
   const enPlazo = resp.filter(x => x.min <= PLAZO_ASESOR_MIN).length;
   const espera = D.consultas.filter(q => q.estado==='derivada' && !trDe(q.id)?.primera_respuesta);
   const peor = espera.length ? Math.max(...espera.map(q => (Date.now() - new Date(q.derivada_en || q.creada))/60000)) : null;
+  const minEsp = x => (Date.now() - new Date(x.derivada_en)) / 60000;
+  const esperaFila = x => x.min==null && x.q?.estado==='derivada';
+  const vencidas = filas.filter(x => esperaFila(x) && minEsp(x) > PLAZO_ASESOR_MIN).length;
+  const cumpl = resp.length + vencidas ? pct(enPlazo, resp.length + vencidas) : null;
+  const vencTodas = espera.filter(q => (Date.now() - new Date(q.derivada_en || q.creada))/60000 > PLAZO_ASESOR_MIN).length;
   const sinReg = filas.length - resp.length - espera.filter(q => filas.some(x => x.consulta_id===q.id)).length;
   const kpi = (et,n,peq,cls='') => `<div class="kpi ${cls}"><div class="etq">${et}</div><div class="n" style="font-size:${String(n).length>7?28:36}px">${n}</div><small>${peq}</small></div>`;
   const agrupar = (clave) => { const g = new Map(); filas.forEach(x => { const k = clave(x); if(!g.has(k)) g.set(k, []); g.get(k).push(x); }); return [...g.entries()]; };
   const calc = (t, l) => { const rr = l.filter(x => x.min!=null), mm = rr.map(x => x.min), n = rr.length, ok = rr.filter(x => x.min<=PLAZO_ASESOR_MIN).length;
-    return {t, tot:l.length, n, med:mediana(mm), prom:n ? mm.reduce((a,b) => a+b,0)/n : null, p:n ? ok/n : null}; };
-  const fila = f => `<tr><td><b>${esc(f.t)}</b></td><td>${f.tot}</td><td>${f.n}${f.n < POCOS_CASOS ? ' <small class="sub">pocos casos</small>' : ''}</td><td><b>${fmtMin(f.prom)}</b></td><td>${fmtMin(f.med)}</td><td>${f.p!=null ? Math.round(f.p*100)+'%' : '-'}</td></tr>`;
-  const cab = (a) => `<thead><tr><th>${a}</th><th>Derivaciones</th><th>Respondidas</th><th>Promedio</th><th>Mediana</th><th>Dentro de ${PLAZO_ASESOR_MIN} min</th></tr></thead>`;
+    return {t, tot:l.length, esp:l.filter(x => esperaFila(x)).length, n, med:mediana(mm), prom:n ? mm.reduce((a,b) => a+b,0)/n : null, p:n ? ok/n : null}; };
+  const fila = f => `<tr><td><b>${esc(f.t)}</b></td><td>${f.tot}</td><td>${f.n}${f.n < POCOS_CASOS ? ' <small class="sub">pocos casos</small>' : ''}</td><td>${f.esp ? `<b style="color:var(--rojo)">${f.esp}</b>` : '0'}</td><td><b>${fmtMin(f.prom)}</b></td><td>${fmtMin(f.med)}</td><td>${f.p!=null ? Math.round(f.p*100)+'%' : '-'}</td></tr>`;
+  const cab = (a) => `<thead><tr><th>${a}</th><th>Derivaciones</th><th>Respondidas</th><th>Esperando</th><th>Promedio</th><th>Mediana</th><th>Dentro de ${PLAZO_ASESOR_MIN} min</th></tr></thead>`;
   const porSuc = agrupar(x => (x.q ? sucDeQ(x.q) : null) || null).map(([k,l]) => calc(nomSuc(k), l)).sort((a,b) => b.tot - a.tot);
   const porAse = agrupar(x => x.asesor || 'Sin nombre').filter(([k,l]) => l.some(x => x.min!=null)).map(([k,l]) => calc(k, l)).sort((a,b) => b.tot - a.tot);
   return `<div class="panel" style="margin-bottom:20px"><h3>Tiempo de respuesta del asesor · ${esc(etqPanel(fPanel))}</h3>
     <div class="kpis" style="margin-bottom:14px">
       ${kpi('Mediana', fmtMin(med), 'Desde que pidió asesor hasta la primera respuesta', '')}
-      ${kpi('Promedio', fmtMin(prom), 'Lo afectan las derivaciones fuera de horario')}
-      ${kpi('Dentro de '+PLAZO_ASESOR_MIN+' min', resp.length ? pct(enPlazo, resp.length)+'%' : '-', `${enPlazo} de ${resp.length} respondidas`)}
-      ${kpi('Esperando ahora', espera.length, peor!=null ? 'La más antigua: '+fmtMin(peor) : 'Nadie en espera')}
+      ${kpi('Promedio', fmtMin(prom), 'Solo de las respondidas: no cuenta a las que siguen esperando')}
+      ${kpi('Cumplimiento de '+PLAZO_ASESOR_MIN+' min', cumpl!=null ? cumpl+'%' : '-', `${enPlazo} a tiempo de ${resp.length + vencidas}: ${resp.length} respondidas + ${vencidas} esperando fuera de plazo`)}
+      ${kpi('Esperando ahora', espera.length, espera.length ? `${vencTodas} fuera de plazo · la más antigua: ${fmtMin(peor)}` : 'Nadie en espera')}
     </div>
     ${sup && filas.length ? `<div class="tabla"><table>${cab('Sucursal')}<tbody>${porSuc.map(fila).join('')}</tbody></table></div>
     ${porAse.length ? `<div class="tabla" style="margin-top:12px"><table>${cab('Asesor que respondió')}<tbody>${porAse.map(fila).join('')}</tbody></table></div>` : ''}` : ''}
