@@ -732,7 +732,8 @@ function sucPorTel(id){
 const sucDeC = c => (c && (c.sucursal || sucPorTel(c.identificador))) || null;
 const sucDeQ = q => q.sucursal || sucPorTel(q.contactos?.identificador) || sucDeC(D.contactos.find(x => x.id===q.contacto_id)) || null;
 const pasaSuc = q => pasaCanal(q.contactos?.identificador ?? ctDeId(q.contacto_id)?.identificador) && (fSuc==='todas' || (fSuc==='sin' ? !sucDeQ(q) : sucDeQ(q)===fSuc));
-const PLAZO_ASESOR_MIN = 15;   /* estándar: un cliente en "Necesita asesor" no espera más que esto */
+const PLAZO_ASESOR_MIN = 15;
+const POCOS_CASOS = 10;   /* por debajo de esta cantidad de respuestas se avisa "pocos casos" */   /* estándar: un cliente en "Necesita asesor" no espera más que esto */
 let TR_OK = true;
 let fCalTareas = null, UID = null, EMAIL = '', ROLES_OK = true, fAsig = 'todos', fTareas = null, fTareaOp = 'todos';
 const perfilDe = id => D.perfiles.find(p => p.user_id===id);
@@ -1434,10 +1435,12 @@ function bloqueRespuesta(){
   const sinReg = filas.length - resp.length - espera.filter(q => filas.some(x => x.consulta_id===q.id)).length;
   const kpi = (et,n,peq,cls='') => `<div class="kpi ${cls}"><div class="etq">${et}</div><div class="n" style="font-size:${String(n).length>7?28:36}px">${n}</div><small>${peq}</small></div>`;
   const agrupar = (clave) => { const g = new Map(); filas.forEach(x => { const k = clave(x); if(!g.has(k)) g.set(k, []); g.get(k).push(x); }); return [...g.entries()]; };
-  const fila = (t, l) => { const rr = l.filter(x => x.min!=null), mm = rr.map(x => x.min), p = mm.length ? mm.reduce((a,b) => a+b,0)/mm.length : null; return `<tr><td><b>${esc(t)}</b></td><td>${l.length}</td><td>${rr.length}</td><td>${fmtMin(mediana(mm))}</td><td>${fmtMin(p)}</td><td>${rr.length ? pct(rr.filter(x => x.min<=PLAZO_ASESOR_MIN).length, rr.length)+'%' : '-'}</td></tr>`; };
-  const cab = (a) => `<thead><tr><th>${a}</th><th>Derivaciones</th><th>Respondidas</th><th>Mediana</th><th>Promedio</th><th>Dentro de ${PLAZO_ASESOR_MIN} min</th></tr></thead>`;
-  const porSuc = agrupar(x => (x.q ? sucDeQ(x.q) : null) || null).map(([k,l]) => [nomSuc(k), l]).sort((a,b) => a[0].localeCompare(b[0]));
-  const porAse = agrupar(x => x.asesor || 'Sin nombre').filter(([k,l]) => l.some(x => x.min!=null)).sort((a,b) => b[1].length - a[1].length);
+  const calc = (t, l) => { const rr = l.filter(x => x.min!=null), mm = rr.map(x => x.min), n = rr.length, ok = rr.filter(x => x.min<=PLAZO_ASESOR_MIN).length;
+    return {t, tot:l.length, n, med:mediana(mm), prom:n ? mm.reduce((a,b) => a+b,0)/n : null, p:n ? ok/n : null}; };
+  const fila = f => `<tr><td><b>${esc(f.t)}</b></td><td>${f.tot}</td><td>${f.n}${f.n < POCOS_CASOS ? ' <small class="sub">pocos casos</small>' : ''}</td><td><b>${fmtMin(f.prom)}</b></td><td>${fmtMin(f.med)}</td><td>${f.p!=null ? Math.round(f.p*100)+'%' : '-'}</td></tr>`;
+  const cab = (a) => `<thead><tr><th>${a}</th><th>Derivaciones</th><th>Respondidas</th><th>Promedio</th><th>Mediana</th><th>Dentro de ${PLAZO_ASESOR_MIN} min</th></tr></thead>`;
+  const porSuc = agrupar(x => (x.q ? sucDeQ(x.q) : null) || null).map(([k,l]) => calc(nomSuc(k), l)).sort((a,b) => b.tot - a.tot);
+  const porAse = agrupar(x => x.asesor || 'Sin nombre').filter(([k,l]) => l.some(x => x.min!=null)).map(([k,l]) => calc(k, l)).sort((a,b) => b.tot - a.tot);
   return `<div class="panel" style="margin-bottom:20px"><h3>Tiempo de respuesta del asesor · ${esc(etqPanel(fPanel))}</h3>
     <div class="kpis" style="margin-bottom:14px">
       ${kpi('Mediana', fmtMin(med), 'Desde que pidió asesor hasta la primera respuesta', '')}
@@ -1445,9 +1448,9 @@ function bloqueRespuesta(){
       ${kpi('Dentro de '+PLAZO_ASESOR_MIN+' min', resp.length ? pct(enPlazo, resp.length)+'%' : '-', `${enPlazo} de ${resp.length} respondidas`)}
       ${kpi('Esperando ahora', espera.length, peor!=null ? 'La más antigua: '+fmtMin(peor) : 'Nadie en espera')}
     </div>
-    ${sup && filas.length ? `<div class="tabla"><table>${cab('Sucursal')}<tbody>${porSuc.map(([t,l]) => fila(t,l)).join('')}</tbody></table></div>
-    ${porAse.length ? `<div class="tabla" style="margin-top:12px"><table>${cab('Asesor que respondió')}<tbody>${porAse.map(([t,l]) => fila(t,l)).join('')}</tbody></table></div>` : ''}` : ''}
-    <div class="sub" style="margin-top:8px">Mide desde que la consulta pasó a <b>Necesita asesor</b> hasta el primer mensaje de un asesor enviado desde el CRM. Lo que se responde desde el celular no queda registrado.${sinReg>0 ? ` ${sinReg} ${sinReg===1?'derivación quedó':'derivaciones quedaron'} sin respuesta registrada.` : ''}</div></div>`;
+    ${sup && filas.length ? `<div class="tabla"><table>${cab('Sucursal')}<tbody>${porSuc.map(fila).join('')}</tbody></table></div>
+    ${porAse.length ? `<div class="tabla" style="margin-top:12px"><table>${cab('Asesor que respondió')}<tbody>${porAse.map(fila).join('')}</tbody></table></div>` : ''}` : ''}
+    <div class="sub" style="margin-top:8px">Mide desde que la consulta pasó a <b>Necesita asesor</b> hasta el primer mensaje de un asesor enviado desde el CRM. Con menos de ${POCOS_CASOS} respuestas el promedio es poco confiable: mirá la cantidad de derivaciones antes de comparar. Lo que se responde desde el celular no queda registrado.${sinReg>0 ? ` ${sinReg} ${sinReg===1?'derivación quedó':'derivaciones quedaron'} sin respuesta registrada.` : ''}</div></div>`;
 }
 function vPanel(){
   const h = hoyStr(), i = D.ind;
