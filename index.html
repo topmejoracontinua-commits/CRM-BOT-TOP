@@ -734,7 +734,7 @@ const sucDeQ = q => q.sucursal || sucPorTel(q.contactos?.identificador) || sucDe
 const pasaSuc = q => pasaCanal(q.contactos?.identificador ?? ctDeId(q.contacto_id)?.identificador) && (fSuc==='todas' || (fSuc==='sin' ? !sucDeQ(q) : sucDeQ(q)===fSuc));
 const PLAZO_ASESOR_MIN = 15;
 const POCOS_CASOS = 10;   /* por debajo de esta cantidad de respuestas se avisa "pocos casos" */   /* estándar: un cliente en "Necesita asesor" no espera más que esto */
-let TR_OK = true;
+let TR_OK = true, UM_OK = true;
 let fCalTareas = null, UID = null, EMAIL = '', ROLES_OK = true, fAsig = 'todos', fTareas = null, fTareaOp = 'todos';
 const perfilDe = id => D.perfiles.find(p => p.user_id===id);
 const yo = () => perfilDe(UID) || {rol:'operador', nombre:''};
@@ -790,7 +790,8 @@ function demoData(){
     {consulta_id:5,contacto_id:2,derivada_en:mm(60*80),primera_respuesta:mm(60*80-34),asesor:'Juan'},
     {consulta_id:6,contacto_id:3,derivada_en:mm(60*100),primera_respuesta:mm(60*100-9),asesor:'María'},
     {consulta_id:7,contacto_id:1,derivada_en:mm(60*120),primera_respuesta:mm(60*120-4),asesor:'María'}];
-  return {contactos,consultas,turnos,perfiles,tareas,msgdia,tr,ind:{total_leads:4,leads_calificados:3,ventas_agendadas:2}};
+  const um = [{session_id:'5493794555666',tipo:'human',es_asesor:false,created_at:mm(95)},{session_id:'5493764000111',tipo:'ai',es_asesor:false,created_at:mm(10)},{session_id:'5493755222333',tipo:'ai',es_asesor:true,created_at:mm(300)}];
+  return {contactos,consultas,turnos,perfiles,tareas,msgdia,tr,um,ind:{total_leads:4,leads_calificados:3,ventas_agendadas:2}};
 }
 async function cargar(){
   $('#msg').textContent = '';
@@ -810,7 +811,9 @@ async function cargar(){
   MSG_OK = !md.error;
   const trr = await db.from('tiempos_respuesta').select('*').order('derivada_en',{ascending:false}).limit(3000);
   TR_OK = !trr.error;
-  D = {contactos:c.data, consultas:q.data, turnos:t.data, perfiles:pf.error ? [] : pf.data, tareas:tr.error ? [] : tr.data, msgdia:md.error ? [] : md.data, tr:trr.error ? [] : trr.data, ind:i.data};
+  const umr = await db.from('ultimo_mensaje').select('*').limit(3000);
+  UM_OK = !umr.error;
+  D = {contactos:c.data, consultas:q.data, turnos:t.data, perfiles:pf.error ? [] : pf.data, tareas:tr.error ? [] : tr.data, msgdia:md.error ? [] : md.data, tr:trr.error ? [] : trr.data, um:umr.error ? [] : umr.data, ind:i.data};
 }
 async function actualizar(tabla, id, campos){
   if(DEMO){ const fila = D[tabla].find(x => x.id===id); Object.assign(fila, campos); return; }
@@ -1438,6 +1441,8 @@ function bloqueRespuesta(){
   const cumpl = resp.length + vencidas ? pct(enPlazo, resp.length + vencidas) : null;
   const vencTodas = espera.filter(q => (Date.now() - new Date(q.derivada_en || q.creada))/60000 > PLAZO_ASESOR_MIN).length;
   const sinReg = filas.length - resp.length - espera.filter(q => filas.some(x => x.consulta_id===q.id)).length;
+  const sinResp = new Map(); D.consultas.filter(q => !archivada(q)).forEach(q => { const m = minSinRespuesta(q); if(m!=null && m > PLAZO_ASESOR_MIN){ const k = q.contacto_id; if(!sinResp.has(k) || m > sinResp.get(k)) sinResp.set(k, m); } });
+  const peorCli = sinResp.size ? Math.max(...sinResp.values()) : null;
   const kpi = (et,n,peq,cls='') => `<div class="kpi ${cls}"><div class="etq">${et}</div><div class="n" style="font-size:${String(n).length>7?28:36}px">${n}</div><small>${peq}</small></div>`;
   const agrupar = (clave) => { const g = new Map(); filas.forEach(x => { const k = clave(x); if(!g.has(k)) g.set(k, []); g.get(k).push(x); }); return [...g.entries()]; };
   const calc = (t, l) => { const rr = l.filter(x => x.min!=null), mm = rr.map(x => x.min), n = rr.length, ok = rr.filter(x => x.min<=PLAZO_ASESOR_MIN).length;
@@ -1451,7 +1456,8 @@ function bloqueRespuesta(){
       ${kpi('Mediana', fmtMin(med), 'Desde que pidió asesor hasta la primera respuesta', '')}
       ${kpi('Promedio', fmtMin(prom), 'Solo de las respondidas: no cuenta a las que siguen esperando')}
       ${kpi('Cumplimiento de '+PLAZO_ASESOR_MIN+' min', cumpl!=null ? cumpl+'%' : '-', `${enPlazo} a tiempo de ${resp.length + vencidas}: ${resp.length} respondidas + ${vencidas} esperando fuera de plazo`)}
-      ${kpi('Esperando ahora', espera.length, espera.length ? `${vencTodas} fuera de plazo · la más antigua: ${fmtMin(peor)}` : 'Nadie en espera')}
+      ${kpi('Esperando 1ª respuesta', espera.length, espera.length ? `${vencTodas} fuera de plazo · la más antigua: ${fmtMin(peor)}` : 'Nadie en espera')}
+      ${UM_OK ? kpi('Clientes sin respuesta', sinResp.size, sinResp.size ? `Escribieron y nadie contestó hace más de ${PLAZO_ASESOR_MIN} min · el más antiguo: ${fmtMin(peorCli)}` : 'Todos los chats al día') : ''}
     </div>
     ${sup && filas.length ? `<div class="tabla"><table>${cab('Sucursal')}<tbody>${porSuc.map(fila).join('')}</tbody></table></div>
     ${porAse.length ? `<div class="tabla" style="margin-top:12px"><table>${cab('Asesor que respondió')}<tbody>${porAse.map(fila).join('')}</tbody></table></div>` : ''}` : ''}
@@ -1576,6 +1582,18 @@ const trDe = id => (D.tr||[]).find(x => x.consulta_id===id);
 const minResp = r => r && r.primera_respuesta && r.derivada_en ? Math.max(0, (new Date(r.primera_respuesta) - new Date(r.derivada_en)) / 60000) : null;
 const fmtMin = m => { if(m==null || isNaN(m)) return '-'; if(m<1) return 'menos de 1 min'; if(m<60) return Math.round(m)+' min'; if(m<1440){ const h = Math.floor(m/60), mi = Math.round(m%60); return mi ? `${h} h ${mi} min` : `${h} h`; } return (Math.round(m/144)/10).toString().replace('.',',')+' días'; };
 const mediana = a => { if(!a.length) return null; const o = [...a].sort((x,y) => x-y), k = Math.floor(o.length/2); return o.length%2 ? o[k] : (o[k-1]+o[k])/2; };
+const umMapa = () => D._umm || (D._umm = new Map((D.um||[]).map(x => [x.session_id, x])));
+const ESTADOS_VIVOS = ['abierta','derivada','mayorista','agendada'];
+/* minutos que lleva el cliente sin respuesta (su último mensaje no fue contestado), solo mientras la ventana de 24 h sigue abierta */
+function minSinRespuesta(q){
+  if(!UM_OK || !ESTADOS_VIVOS.includes(q.estado)) return null;
+  const u = umMapa().get(q.contactos?.identificador); if(!u || u.tipo!=='human') return null;
+  const m = (Date.now() - new Date(u.created_at)) / 60000; return m <= 1440 ? m : null;
+}
+function badgeCliente(q){
+  const m = minSinRespuesta(q); if(m==null || m <= PLAZO_ASESOR_MIN) return '';
+  return `<div class="espera tarde">Cliente sin respuesta hace ${fmtMin(m)}</div>`;
+}
 function badgeEspera(q){
   if(q.estado!=='derivada') return '';
   const r = trDe(q.id), resp = minResp(r);
@@ -1590,6 +1608,7 @@ function tarjetaConsulta(q){
     <div class="t-cab"><b>${esc(nomC(c))}</b>${chipCanal(c.identificador)}<time title="${esc(fmtTs(q.creada))}">${relTs(q.creada)}</time>${esSup() ? `<button type="button" class="t-del" data-del-q="${q.id}" aria-label="Eliminar consulta" title="Eliminar consulta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>` : ''}</div>
     <div class="t-meta"><span class="suc ${suc||'sin'}"><i></i>${esc(nomSuc(suc))}</span>${aviso}</div>
     ${badgeEspera(q)}
+    ${badgeCliente(q)}
     ${chipsEtq(ctDeId(q.contacto_id))}
     <div class="t-ped">${q.cantidad ? esc(q.cantidad)+' × ' : ''}${q.medida ? `<span class="medida">${esc(q.medida)}</span>` : '<span class="sub">Sin medida</span>'} <span class="sub">${esc(q.modelo||'')}</span></div>
     ${t ? `<div class="sub">Visita: <b style="display:inline;color:var(--texto)">${fmtFecha(t.fecha)} ${fmtHora(t.hora)}</b> · ${esc(t.modalidad||'')}</div>` : ''}
